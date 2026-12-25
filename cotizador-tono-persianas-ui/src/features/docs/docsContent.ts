@@ -24,14 +24,14 @@ export const DOC_SECTIONS: DocSection[] = [
   {
     id: "modo-rapido",
     category: "Cotizador",
-    title: "Modo Rápido (Estimación Exacta por Modelo)",
+    title: "Modo Rápido (Estimación Aproximada por Modelo)",
     summary:
-      "Permite cotizar rápidamente sin capturar datos de cliente, mostrando el precio exacto por cada modelo disponible en lugar de rangos imprecisos.",
+      "Permite calcular una estimación preliminar de referencia sin capturar datos de cliente, desglosada por cada modelo disponible (no sustituye la Cotización Formal).",
     bullets: [
-      "Captura ancho y alto aproximados en cm, elige el Producto Final o Categoría y opcionalmente un Modelo específico.",
+      "Captura ancho y alto aproximados en cm, opcionalmente el número de Lienzos (si se deja vacío aplica las reglas automáticas), el Producto Final o Categoría y un Modelo específico.",
       "Al elegir un Producto Final se muestra su plantilla de insumos editable (puedes cambiar cantidades, precios o agregar insumos antes de calcular).",
-      "Cada variación de modelo muestra su Total con IVA destacado, Subtotal neto debajo, ancho de rollo y lienzos requeridos.",
-      "El botón 'Cotizar' / 'Convertir a Cotización Formal' transfiere medidas, producto, modelo e insumos editados directamente al Cotizador Formal.",
+      "Cada variación de modelo muestra su estimado con IVA destacado, subtotal neto, ancho de rollo y lienzos aplicados.",
+      "El botón 'Cotizar' / 'Convertir a Cotización Formal' transfiere medidas, lienzos, producto, modelo e insumos editados directamente al Cotizador Formal.",
     ],
   },
   {

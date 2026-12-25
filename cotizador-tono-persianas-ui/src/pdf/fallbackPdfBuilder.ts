@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { ClientQuoteRow } from "@/domain/bomPreviewMath";
+import { formatClientHeaderText, parseObservationLines } from "@/domain/folioUtils";
 import {
   formatClientProductName,
   formatSpanishDate,
@@ -133,7 +134,13 @@ export async function buildOfflineFallbackPdf(
     doc.setFontSize(8);
     doc.text("CLIENTE", 12, 38);
     doc.setFontSize(11);
-    doc.text((draft.client_name_snapshot.trim() || "SIN NOMBRE").toUpperCase(), 30, 38);
+    const clientHeader = formatClientHeaderText(draft.client_name_snapshot, draft.client_address_snapshot).toUpperCase();
+    const clientLines = doc.splitTextToSize(clientHeader, pageW - 44) as string[];
+    doc.text(clientLines[0] || "SIN NOMBRE", 30, 38);
+    if (clientLines[1]) {
+      doc.setFontSize(8.5);
+      doc.text(clientLines[1], 30, 41.5);
+    }
 
     const bodyRows: Array<Array<string | { content: string; colSpan?: number; styles?: Record<string, unknown> }>> = [];
     if (page.pageNumber > 1) {
@@ -197,7 +204,7 @@ export async function buildOfflineFallbackPdf(
     }
 
     autoTable(doc, {
-      startY: 42,
+      startY: clientLines.length > 1 ? 44 : 42,
       margin: { left: 12, right: 12 },
       head: [["CÓDIGO", "PRODUCTO", "CANTIDAD", "PRECIO", "IMPORTE", "$/m2"]],
       body: bodyRows,
@@ -287,19 +294,20 @@ export async function buildOfflineFallbackPdf(
       doc.text(term, 12, ly);
       ly += 3.6;
     }
-    ly += 2.5;
-    doc.setFont("helvetica", "bold");
-    doc.text("OBSERVACIONES", 12, ly);
-    ly += 3.5;
-    doc.setFont("helvetica", "normal");
-    for (const obs of settings?.default_observations ?? []) {
-      doc.text(obs, 12, ly);
-      ly += 3.3;
-    }
-    if (draft.observations.trim()) {
+    const obsLines = parseObservationLines(draft.observations);
+    if (obsLines.length > 0) {
+      ly += 2.5;
       doc.setFont("helvetica", "bold");
-      doc.text(draft.observations.trim().slice(0, 90), 12, ly);
+      doc.text("OBSERVACIONES", 12, ly);
       ly += 3.5;
+      doc.setFont("helvetica", "normal");
+      for (const obs of obsLines) {
+        const wrapped = doc.splitTextToSize(obs, 80) as string[];
+        for (const wLine of wrapped) {
+          doc.text(wLine, 12, ly);
+          ly += 3.3;
+        }
+      }
     }
 
     const pm = settings?.payment_methods ?? {};

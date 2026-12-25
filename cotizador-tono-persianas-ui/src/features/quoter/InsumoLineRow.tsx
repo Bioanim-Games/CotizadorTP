@@ -92,7 +92,7 @@ export function InsumoLineRow({
         <div className="col-span-3 sm:col-span-1">
           <input
             type="number"
-            step="0.1"
+            step="any"
             min="0.01"
             disabled={readOnly}
             value={isBlank ? "" : line.quantity}
@@ -120,7 +120,7 @@ export function InsumoLineRow({
         <div className="col-span-4 sm:col-span-2">
           <input
             type="number"
-            step="0.01"
+            step="any"
             min="0"
             disabled={readOnly}
             placeholder={

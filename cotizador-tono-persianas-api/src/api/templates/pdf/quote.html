@@ -162,7 +162,7 @@
 
     <div class="client-bar">
       <span class="label">CLIENTE</span>
-      <span class="name">{{ quote.client_name_snapshot }}</span>
+      <span class="name">{{ client_header_text }}</span>
     </div>
 
     <table class="items">
@@ -268,15 +268,14 @@
           <li>{{ term }}</li>
           {% endfor %}
         </ul>
+        {% if observation_lines %}
         <div class="obs-title">OBSERVACIONES</div>
         <div class="obs-list">
-          {% for obs in profile.default_observations %}
+          {% for obs in observation_lines %}
           <div>{{ obs }}</div>
           {% endfor %}
-          {% if quote.observations %}
-          <div style="margin-top: 3px; font-weight: 700;">{{ quote.observations }}</div>
-          {% endif %}
         </div>
+        {% endif %}
       </div>
 
       <div class="col-payment">

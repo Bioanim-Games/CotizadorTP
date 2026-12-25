@@ -1,10 +1,74 @@
+import { resolvePreviewBomLines, resolveTemplateForBlind, type PreviewBomLine } from "@/domain/bomPreviewMath";
 import { computeSingleBlindPreview } from "@/domain/quoteMath";
 import type {
   BomOverrideInput,
+  BomTemplate,
+  FinalProduct,
+  Material,
   QuickQuoteResult,
   QuickQuoteVariant,
   SyncBundle,
 } from "@/types/domain";
+
+export function buildQuickQuotePreviewBom(params: {
+  widthCm: number;
+  heightCm: number;
+  manualLienzos: number | null;
+  templates: BomTemplate[];
+  activeProduct: FinalProduct | null;
+  activeProductId: string | null;
+  selectedModel: string;
+  bomTemplateId: string | null;
+  bomOverride: BomOverrideInput[] | null;
+  materials: Material[];
+  defClear: number;
+  tubeAllow: number;
+}): PreviewBomLine[] {
+  const {
+    widthCm,
+    heightCm,
+    manualLienzos,
+    templates,
+    activeProduct,
+    activeProductId,
+    selectedModel,
+    bomTemplateId,
+    bomOverride,
+    materials,
+    defClear,
+    tubeAllow,
+  } = params;
+  const tpl = resolveTemplateForBlind(templates, activeProduct, null, bomTemplateId);
+  return resolvePreviewBomLines({
+    blind: {
+      localBlindId: "qq",
+      room_label: "",
+      product_id: activeProductId ?? "",
+      model: selectedModel,
+      color_variant: "",
+      material_id: "",
+      width_cm: widthCm,
+      height_cm: heightCm,
+      clearance_top_cm: defClear,
+      clearance_bottom_cm: defClear,
+      clearance_left_cm: defClear,
+      clearance_right_cm: defClear,
+      clearance_overrides: [],
+      manual_lienzos: manualLienzos,
+      lienzo_override_reason: "",
+      bom_template_id: bomTemplateId,
+      bom_items_override: bomOverride,
+      manual_unit_net_price: null,
+      price_override_reason: "",
+      quantity: 1,
+    },
+    materials,
+    template: tpl,
+    effectiveWidthCm: widthCm + defClear * 2,
+    effectiveDropCm: heightCm + defClear * 2 + tubeAllow,
+    appliedLienzos: manualLienzos ?? 1,
+  }).bomLines;
+}
 
 export function estimateQuickQuoteOffline(params: {
   widthCm: number;
@@ -12,12 +76,22 @@ export function estimateQuickQuoteOffline(params: {
   productId: string | null;
   categoryId: string | null;
   modelFilter: string | null;
+  manualLienzos: number | null;
   bomTemplateId: string | null;
   bomOverride: BomOverrideInput[] | null;
   bundle: SyncBundle | null;
 }): QuickQuoteResult {
-  const { widthCm, heightCm, productId, categoryId, modelFilter, bomTemplateId, bomOverride, bundle } =
-    params;
+  const {
+    widthCm,
+    heightCm,
+    productId,
+    categoryId,
+    modelFilter,
+    manualLienzos,
+    bomTemplateId,
+    bomOverride,
+    bundle,
+  } = params;
   const fabrics = (bundle?.materials ?? []).filter((m) => {
     if (m.material_type !== "FABRIC" || !m.is_active) return false;
     if (productId && m.product_id !== productId) return false;
@@ -33,7 +107,6 @@ export function estimateQuickQuoteOffline(params: {
   }
 
   const settings = bundle?.settings;
-  const products = bundle?.products ?? [];
   const markup = Number(settings?.default_markup_multiplier ?? 2.45);
   const taxEnabled = settings?.default_tax_enabled ?? true;
   const taxRate = Number(settings?.default_tax_rate ?? 0.16);
@@ -44,9 +117,8 @@ export function estimateQuickQuoteOffline(params: {
   let hasStale = false;
 
   for (const fab of fabrics) {
-    const prod = products.find((p) => p.id === fab.product_id) ?? null;
-    const modelName = (fab.model || fab.name || "ESTÁNDAR").trim();
-    const key = `${fab.product_id ?? ""}::${modelName.toUpperCase()}`;
+    const modelName = (fab.model || fab.name || fab.internal_code).trim();
+    const key = modelName.toUpperCase();
     const res = computeSingleBlindPreview(
       {
         localBlindId: fab.id,
@@ -63,8 +135,8 @@ export function estimateQuickQuoteOffline(params: {
         clearance_left_cm: defClear,
         clearance_right_cm: defClear,
         clearance_overrides: [],
-        manual_lienzos: null,
-        lienzo_override_reason: "",
+        manual_lienzos: manualLienzos,
+        lienzo_override_reason: manualLienzos ? "Estimación rápida con lienzos manuales" : "",
         bom_template_id: bomTemplateId,
         bom_items_override: bomOverride,
         manual_unit_net_price: null,
@@ -75,44 +147,36 @@ export function estimateQuickQuoteOffline(params: {
       markup,
     );
     const net = Math.round(res.unitNetPrice * 100) / 100;
-    const tax = taxEnabled ? Math.round(net * taxRate * 100) / 100 : 0;
-    const total = Math.round((net + tax) * 100) / 100;
-    const vWarns = [...res.warnings];
+    const total = taxEnabled ? Math.round(net * (1 + taxRate) * 100) / 100 : net;
     if (res.stalePriceWarning) {
       hasStale = true;
-      if (res.staleWarningMessage && !vWarns.includes(res.staleWarningMessage)) {
-        vWarns.push(res.staleWarningMessage);
+      if (res.staleWarningMessage && !warnings.includes(res.staleWarningMessage)) {
+        warnings.push(res.staleWarningMessage);
       }
     }
-    for (const w of vWarns) {
+    for (const w of res.warnings) {
       if (!warnings.includes(w)) warnings.push(w);
     }
 
     const existing = grouped.get(key);
-    if (!existing || total < Number(existing.estimated_total_with_tax)) {
+    if (!existing || total < Number(existing.unit_total_with_tax)) {
       grouped.set(key, {
-        product_id: prod?.id ?? fab.product_id ?? null,
-        product_code: prod?.product_code ?? null,
-        product_name: prod?.name ?? null,
         model: modelName,
-        representative_color: fab.color_variant ?? null,
-        sample_material_id: fab.id,
-        selected_roll_width_cm: res.selectedRollWidthCm ? String(res.selectedRollWidthCm) : null,
-        lienzos: res.appliedLienzos,
-        is_rotated: res.isRotated,
-        estimated_net_total: String(net),
-        estimated_tax_amount: String(tax),
-        estimated_total_with_tax: String(total),
-        has_stale_prices: res.stalePriceWarning,
-        warnings: vWarns,
+        color_variant: fab.color_variant ?? null,
+        fabric_sku: fab.internal_code,
+        roll_width_cm: String(res.selectedRollWidthCm ?? fab.roll_width_cm ?? 0),
+        applied_lienzos: res.appliedLienzos,
+        unit_net_price: String(net),
+        unit_total_with_tax: String(total),
+        fabric_cost: String(Math.round(res.fabricCost * 100) / 100),
+        hardware_cost: String(Math.round(res.hardwareCost * 100) / 100),
+        stale_price_warning: res.stalePriceWarning || res.bomLines.some((b) => b.stale_price_warning),
       });
     }
   }
 
-  const variants = Array.from(grouped.values()).sort(
-    (a, b) => Number(a.estimated_total_with_tax) - Number(b.estimated_total_with_tax),
-  );
-  const totals = variants.map((v) => Number(v.estimated_total_with_tax));
+  const variants = Array.from(grouped.values()).sort((a, b) => a.model.localeCompare(b.model));
+  const totals = variants.map((v) => Number(v.unit_total_with_tax));
 
   return {
     currency_code: settings?.default_currency_code ?? "MXN",

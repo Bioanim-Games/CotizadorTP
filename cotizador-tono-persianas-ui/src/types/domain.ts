@@ -276,20 +276,16 @@ export interface YearlyStats {
 }
 
 export interface QuickQuoteVariant {
-  product_id: string | null;
-  product_code: string | null;
-  product_name: string | null;
   model: string;
-  representative_color: string | null;
-  sample_material_id: string;
-  selected_roll_width_cm: string | null;
-  lienzos: number;
-  is_rotated: boolean;
-  estimated_net_total: string;
-  estimated_tax_amount: string;
-  estimated_total_with_tax: string;
-  has_stale_prices: boolean;
-  warnings: string[];
+  color_variant: string | null;
+  fabric_sku: string;
+  roll_width_cm: string;
+  applied_lienzos?: number;
+  unit_net_price: string;
+  unit_total_with_tax: string;
+  fabric_cost: string;
+  hardware_cost: string;
+  stale_price_warning: boolean;
 }
 
 export interface QuickQuoteResult {

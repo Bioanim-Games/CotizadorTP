@@ -18,14 +18,15 @@ const OBSERVATION_SUGGESTIONS = [
 export function Step2Client({ draft, readOnly, onChange }: Step2ClientProps) {
   const phoneTag = buildObfuscatedPhoneTag(draft.client_phone_snapshot);
 
+  function appendObservationSuggestion(text: string) {
+    if (readOnly) return;
+    const current = draft.observations;
+    const next = current.trim().length > 0 ? `${current.replace(/\s+$/, "")}\n${text}` : text;
+    onChange({ observations: next });
+  }
+
   return (
     <div className="space-y-4">
-      <datalist id="tono-obs-suggestions">
-        {OBSERVATION_SUGGESTIONS.map((o) => (
-          <option key={o} value={o} />
-        ))}
-      </datalist>
-
       <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-3.5">
         <h3 className="text-sm font-semibold text-stone-900">Datos del cliente</h3>
 
@@ -84,14 +85,32 @@ export function Step2Client({ draft, readOnly, onChange }: Step2ClientProps) {
             <span>Observaciones de obra (opcional)</span>
             <FieldHelpButton helpKey="observaciones" />
           </label>
-          <input
-            list="tono-obs-suggestions"
+          <textarea
+            rows={5}
             disabled={readOnly}
             value={draft.observations}
             onChange={(e) => onChange({ observations: e.target.value })}
-            placeholder="Ej. Instalación en Planta Alta (PA), escalera requerida..."
-            className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm disabled:bg-stone-100"
+            placeholder={"PA - PLANTA ALTA\nPB - PLANTA BAJA\nMEDIDA (ANCHO X ALTO)"}
+            className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm leading-relaxed resize-y disabled:bg-stone-100"
           />
+          <p className="text-[11px] text-stone-500 mt-1">
+            Una observación por línea. Presiona Enter para escribir otra observación; lo que captures aquí aparecerá
+            exactamente igual en la cotización y el PDF.
+          </p>
+          {!readOnly && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {OBSERVATION_SUGGESTIONS.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => appendObservationSuggestion(suggestion)}
+                  className="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[11px] text-stone-700 hover:bg-stone-100 hover:border-stone-300 transition-colors"
+                >
+                  + {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

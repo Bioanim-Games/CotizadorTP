@@ -215,7 +215,7 @@ export function TemplateEditorModal({
                 </select>
                 <input
                   type="number"
-                  step="0.1"
+                  step="any"
                   min="0.01"
                   value={it.quantity_factor}
                   onChange={(e) =>

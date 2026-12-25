@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 
 from api.models.core import UserProfile
 from api.models.enums import UserRole
-from api.services.pdf_service import paginate_quote_rows
+from api.services.pdf_service import (
+    _build_client_header_text,
+    _resolve_observation_lines,
+    paginate_quote_rows,
+    render_quote_html,
+)
 from api.services.quote_calculator import format_client_product_name
 
 OWNER_HDR = {"Authorization": "Bearer dev-owner"}
@@ -330,3 +335,61 @@ def test_clean_product_name_and_multipage_pdf_cumulative_subtotals(client: TestC
     )
     assert pdf_resp.status_code == 200
     assert pdf_resp.content.startswith(b"%PDF")
+
+
+def test_pdf_client_address_and_multiline_observations(client: TestClient, db_session: Session) -> None:
+    from api.services.quote_lifecycle_service import get_quote_full
+    from api.services.seed_service import ensure_default_settings
+
+    # Unit checks for header & observation helpers
+    assert _build_client_header_text("ALEX GORDILLO", "Av. Patria 1420, Zapopan") == "ALEX GORDILLO, Av. Patria 1420, Zapopan"
+    assert _build_client_header_text("ALEX GORDILLO", "   ") == "ALEX GORDILLO"
+    assert _build_client_header_text("ALEX GORDILLO", None) == "ALEX GORDILLO"
+
+    defaults = ["PA - PLANTA ALTA", "PB - PLANTA BAJA"]
+    assert _resolve_observation_lines("Linea 1\n\n  Linea 2  ", defaults) == ["Linea 1", "Linea 2"]
+    assert _resolve_observation_lines("", defaults) == []
+    assert _resolve_observation_lines(None, defaults) == defaults
+
+    # Render HTML verification with address + custom multiline observations vs empty observations
+    prod, fab, _hw = _seed_fabric_and_hardware(client)
+    q_with = client.post(
+        "/api/v1/quotes",
+        headers=OWNER_HDR,
+        json={
+            "client_name_snapshot": "ALEX GORDILLO",
+            "client_address_snapshot": "Av. Patria 1420, Zapopan",
+            "observations": "PA - PLANTA ALTA\nRequiere escalera",
+            "blinds": [{"product_id": prod["id"], "material_id": fab["id"], "width_cm": 150, "height_cm": 150}],
+        },
+    ).json()
+    settings = ensure_default_settings(db_session)
+    profile = {
+        "brand_name": settings.brand_name,
+        "slogan": settings.slogan,
+        "values_line": settings.values_line,
+        "commercial_terms": settings.commercial_terms,
+        "payment_methods": settings.payment_methods,
+        "contact_info": settings.contact_info,
+        "default_observations": settings.default_observations,
+        "promo_banner_config": settings.promo_banner_config,
+    }
+    html_with = render_quote_html(get_quote_full(db_session, uuid.UUID(q_with["id"])), profile, [])
+    assert "ALEX GORDILLO, Av. Patria 1420, Zapopan" in html_with
+    assert "<div>PA - PLANTA ALTA</div>" in html_with
+    assert "<div>Requiere escalera</div>" in html_with
+    assert "PB - PLANTA BAJA" not in html_with
+
+    q_empty = client.post(
+        "/api/v1/quotes",
+        headers=OWNER_HDR,
+        json={
+            "client_name_snapshot": "SIN DIRECCION",
+            "client_address_snapshot": "",
+            "observations": "",
+            "blinds": [{"product_id": prod["id"], "material_id": fab["id"], "width_cm": 150, "height_cm": 150}],
+        },
+    ).json()
+    html_empty = render_quote_html(get_quote_full(db_session, uuid.UUID(q_empty["id"])), profile, [])
+    assert '<span class="name">SIN DIRECCION</span>' in html_empty
+    assert '<div class="obs-title">OBSERVACIONES</div>' not in html_empty

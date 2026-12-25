@@ -133,6 +133,7 @@ class QuickQuoteRequest(BaseModel):
     fabric_category_id: uuid.UUID | None = None
     product_id: uuid.UUID | None = None
     model: str | None = None
+    manual_lienzos: int | None = Field(default=None, ge=1)
     bom_template_id: uuid.UUID | None = None
     bom_items_override: list[QuoteBomOverrideIn] | None = None
 
@@ -142,6 +143,7 @@ class QuickQuoteVariantOut(BaseModel):
     color_variant: str | None = None
     fabric_sku: str
     roll_width_cm: Decimal
+    applied_lienzos: int = 1
     unit_net_price: Decimal
     unit_total_with_tax: Decimal
     fabric_cost: Decimal

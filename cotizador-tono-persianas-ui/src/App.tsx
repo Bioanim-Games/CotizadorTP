@@ -187,7 +187,16 @@ function AuthenticatedApp() {
   }
 
   function handleConvertQuickQuote(payload: QuickQuoteTransferPayload) {
-    const { widthCm, heightCm, productId, categoryId, model, bomTemplateId, bomItemsOverride } = payload;
+    const {
+      widthCm,
+      heightCm,
+      productId,
+      categoryId,
+      model,
+      manualLienzos,
+      bomTemplateId,
+      bomItemsOverride,
+    } = payload;
     const base = createEmptyDraft(bundle, user);
     const defClear = Number(bundle?.settings.default_clearance_top_cm ?? 10);
     const products = (bundle?.products ?? []).filter((p) => p.is_active);
@@ -224,8 +233,8 @@ function AuthenticatedApp() {
         clearance_left_cm: defClear,
         clearance_right_cm: defClear,
         clearance_overrides: [],
-        manual_lienzos: null,
-        lienzo_override_reason: "",
+        manual_lienzos: manualLienzos,
+        lienzo_override_reason: manualLienzos ? "Transferido desde Modo Rápido" : "",
         bom_template_id: bomTemplateId ?? matchedProd?.default_bom_template_id ?? null,
         bom_items_override: bomItemsOverride,
         manual_unit_net_price: null,

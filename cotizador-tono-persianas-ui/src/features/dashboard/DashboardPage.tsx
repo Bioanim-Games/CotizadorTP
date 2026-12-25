@@ -193,7 +193,7 @@ export function DashboardPage({
           <Calculator className="h-6 w-6 text-stone-900" />
           <div className="font-semibold text-stone-900">Modo Rápido</div>
           <p className="text-xs text-stone-500">
-            Cotización exacta por modelo de tela con plantilla de insumos editable.
+            Estimación aproximada de referencia por modelo de tela con plantilla de insumos editable.
           </p>
         </button>
 

@@ -121,6 +121,29 @@ export function buildOfflineMeaningfulFolio(
   return { folioBase, folioDisplay: `${folioBase}-TEMP` };
 }
 
+export function formatClientHeaderText(
+  name: string | null | undefined,
+  address: string | null | undefined,
+): string {
+  const cleanName = (name ?? "").trim() || "SIN NOMBRE";
+  const cleanAddress = (address ?? "").trim();
+  return cleanAddress ? `${cleanName}, ${cleanAddress}` : cleanName;
+}
+
+export function getDefaultObservationsText(bundle: SyncBundle | null): string {
+  return (bundle?.settings.default_observations ?? [])
+    .map((s) => String(s).trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function parseObservationLines(observations: string | null | undefined): string[] {
+  return (observations ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function createEmptyDraft(
   bundle: SyncBundle | null,
   user?: UserProfile | null,
@@ -154,7 +177,7 @@ export function createEmptyDraft(
     discount_value: 0,
     manual_total_amount: null,
     total_override_reason: "",
-    observations: "",
+    observations: getDefaultObservationsText(bundle),
     blinds: [],
     service_items: [],
     visitServiceDismissed: false,
@@ -170,7 +193,9 @@ export function hasUserChanges(draft: QuoteDraftRecord, bundle: SyncBundle | nul
   if ((draft.client_name_snapshot ?? "").trim().length > 0) return true;
   if ((draft.client_address_snapshot ?? "").trim().length > 0) return true;
   if ((draft.client_phone_snapshot ?? "").trim().length > 0) return true;
-  if ((draft.observations ?? "").trim().length > 0) return true;
+  const obsNorm = parseObservationLines(draft.observations).join("\n");
+  const defaultObsNorm = parseObservationLines(getDefaultObservationsText(bundle)).join("\n");
+  if (obsNorm.length > 0 && obsNorm !== defaultObsNorm) return true;
   if (draft.discount_type !== "NONE" && (draft.discount_value ?? 0) > 0) return true;
   const defMarkup = Number(bundle?.settings.default_markup_multiplier ?? 2.45);
   if (Math.abs((draft.markup_multiplier ?? defMarkup) - defMarkup) > 0.001) return true;
@@ -265,7 +290,10 @@ export function serverQuoteToDraft(
     discount_value: Number(sq.discount_value),
     manual_total_amount: null,
     total_override_reason: "",
-    observations: sq.observations ?? "",
+    observations:
+      sq.observations === null || sq.observations === undefined
+        ? getDefaultObservationsText(bundle)
+        : sq.observations,
     blinds,
     service_items: (sq.service_items ?? []).map((s) => ({
       localServiceId: s.id,

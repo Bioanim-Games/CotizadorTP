@@ -2,8 +2,7 @@ import { Calculator, RotateCcw } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
-import { resolvePreviewBomLines, resolveTemplateForBlind } from "@/domain/bomPreviewMath";
-import { estimateQuickQuoteOffline } from "@/domain/quickQuoteOffline";
+import { buildQuickQuotePreviewBom, estimateQuickQuoteOffline } from "@/domain/quickQuoteOffline";
 import { QuickQuoteInsumosEditor } from "@/features/quick-quote/QuickQuoteInsumosEditor";
 import { QuickQuoteVariantsTable } from "@/features/quick-quote/QuickQuoteVariantsTable";
 import { apiClient } from "@/services/apiClient";
@@ -20,6 +19,7 @@ export interface QuickQuoteTransferPayload {
   productId: string | null;
   categoryId: string | null;
   model: string | null;
+  manualLienzos: number | null;
   bomTemplateId: string | null;
   bomItemsOverride: BomOverrideInput[] | null;
 }
@@ -48,6 +48,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
 
   const [widthCm, setWidthCm] = useState("200");
   const [heightCm, setHeightCm] = useState("180");
+  const [lienzosStr, setLienzosStr] = useState("");
   const [selection, setSelection] = useState(defaultSelection);
   const [selectedModel, setSelectedModel] = useState("");
   const [bomTemplateId, setBomTemplateId] = useState<string | null>(null);
@@ -84,53 +85,44 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     return Array.from(modelSet).sort((a, b) => a.localeCompare(b));
   }, [materials, activeProductId, activeCategoryId]);
 
-  const previewBomLines = useMemo(() => {
-    const w = Math.max(10, Number(widthCm) || 200);
-    const h = Math.max(10, Number(heightCm) || 180);
-    const tpl = resolveTemplateForBlind(templates, activeProduct, null, bomTemplateId);
-    const { bomLines } = resolvePreviewBomLines({
-      blind: {
-        localBlindId: "qq",
-        room_label: "",
-        product_id: activeProductId ?? "",
-        model: selectedModel,
-        color_variant: "",
-        material_id: "",
-        width_cm: w,
-        height_cm: h,
-        clearance_top_cm: defClear,
-        clearance_bottom_cm: defClear,
-        clearance_left_cm: defClear,
-        clearance_right_cm: defClear,
-        clearance_overrides: [],
-        manual_lienzos: null,
-        lienzo_override_reason: "",
-        bom_template_id: bomTemplateId,
-        bom_items_override: bomOverride,
-        manual_unit_net_price: null,
-        price_override_reason: "",
-        quantity: 1,
-      },
+  const parsedManualLienzos = useMemo(() => {
+    const trimmed = lienzosStr.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isInteger(n) && n >= 1 ? n : null;
+  }, [lienzosStr]);
+
+  const previewBomLines = useMemo(
+    () =>
+      buildQuickQuotePreviewBom({
+        widthCm: Math.max(10, Number(widthCm) || 200),
+        heightCm: Math.max(10, Number(heightCm) || 180),
+        manualLienzos: parsedManualLienzos,
+        templates,
+        activeProduct,
+        activeProductId,
+        selectedModel,
+        bomTemplateId,
+        bomOverride,
+        materials,
+        defClear,
+        tubeAllow,
+      }),
+    [
+      widthCm,
+      heightCm,
+      parsedManualLienzos,
+      templates,
+      activeProduct,
+      activeProductId,
+      selectedModel,
+      bomTemplateId,
+      bomOverride,
       materials,
-      template: tpl,
-      effectiveWidthCm: w + defClear * 2,
-      effectiveDropCm: h + defClear * 2 + tubeAllow,
-      appliedLienzos: 1,
-    });
-    return bomLines;
-  }, [
-    widthCm,
-    heightCm,
-    templates,
-    activeProduct,
-    activeProductId,
-    selectedModel,
-    bomTemplateId,
-    bomOverride,
-    materials,
-    defClear,
-    tubeAllow,
-  ]);
+      defClear,
+      tubeAllow,
+    ],
+  );
 
   function cleanedOverrideForApi() {
     if (!bomOverride) return null;
@@ -149,15 +141,40 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
 
   async function handleEstimate(e: FormEvent) {
     e.preventDefault();
+    const w = Number(widthCm);
+    const h = Number(heightCm);
+    if (!Number.isFinite(w) || w < 10) {
+      setError("Ingresa un ancho válido (mínimo 10 cm).");
+      return;
+    }
+    if (!Number.isFinite(h) || h < 10) {
+      setError("Ingresa un alto válido (mínimo 10 cm).");
+      return;
+    }
+    if (lienzosStr.trim() && parsedManualLienzos === null) {
+      setError("Ingresa un número entero válido de lienzos (mínimo 1) o déjalo vacío para cálculo automático.");
+      return;
+    }
     if (!activeProductId && !activeCategoryId) {
       setError("Selecciona un producto final o categoría de tela.");
       return;
     }
     setError(null);
     setLoading(true);
-    const w = Number(widthCm);
-    const h = Number(heightCm);
     const apiOverride = cleanedOverrideForApi();
+    const runOffline = () =>
+      estimateQuickQuoteOffline({
+        widthCm: w,
+        heightCm: h,
+        productId: activeProductId,
+        categoryId: activeCategoryId,
+        modelFilter: selectedModel || null,
+        manualLienzos: parsedManualLienzos,
+        bomTemplateId,
+        bomOverride,
+        bundle,
+      });
+
     try {
       if (isOnline) {
         const res = await apiClient.estimateQuickQuote({
@@ -166,38 +183,17 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           product_id: activeProductId ?? undefined,
           fabric_category_id: activeCategoryId ?? undefined,
           model: selectedModel || undefined,
+          manual_lienzos: parsedManualLienzos,
           bom_template_id: bomTemplateId,
           bom_items_override: apiOverride,
         });
         setResult(res);
       } else {
-        setResult(
-          estimateQuickQuoteOffline({
-            widthCm: w,
-            heightCm: h,
-            productId: activeProductId,
-            categoryId: activeCategoryId,
-            modelFilter: selectedModel || null,
-            bomTemplateId,
-            bomOverride,
-            bundle,
-          }),
-        );
+        setResult(runOffline());
       }
     } catch (err) {
       try {
-        setResult(
-          estimateQuickQuoteOffline({
-            widthCm: w,
-            heightCm: h,
-            productId: activeProductId,
-            categoryId: activeCategoryId,
-            modelFilter: selectedModel || null,
-            bomTemplateId,
-            bomOverride,
-            bundle,
-          }),
-        );
+        setResult(runOffline());
       } catch {
         setError(err instanceof Error ? err.message : "No se pudo calcular la estimación.");
       }
@@ -209,6 +205,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
   function handleReset() {
     setWidthCm("200");
     setHeightCm("180");
+    setLienzosStr("");
     setSelectedModel("");
     setBomTemplateId(null);
     setBomOverride(null);
@@ -220,9 +217,10 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     onConvertToFormal({
       widthCm: Number(widthCm) || 200,
       heightCm: Number(heightCm) || 180,
-      productId: variant?.product_id ?? activeProductId,
+      productId: activeProductId,
       categoryId: activeCategoryId,
       model: variant?.model ?? (selectedModel || null),
+      manualLienzos: parsedManualLienzos,
       bomTemplateId,
       bomItemsOverride: bomOverride
         ? bomOverride.filter((ov) => !ov.is_blank_row && (ov.material_id || (ov.custom_name ?? "").trim()))
@@ -238,11 +236,12 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           <FieldHelpButton helpKey="modo_rapido" />
         </h1>
         <p className="text-sm text-stone-500">
-          Cotización exacta por modelo de tela con plantilla de insumos editable (sin capturar cliente).
+          Estimación aproximada de referencia por modelo de tela con plantilla de insumos editable (no es precio definitivo).
         </p>
       </div>
 
       <form
+        noValidate
         onSubmit={handleEstimate}
         className="rounded-xl border border-stone-200 bg-white p-4 space-y-3 shadow-xs"
       >
@@ -254,7 +253,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
             </label>
             <input
               type="number"
-              step="1"
+              step="any"
               min="10"
               required
               value={widthCm}
@@ -270,7 +269,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
             </label>
             <input
               type="number"
-              step="1"
+              step="any"
               min="10"
               required
               value={heightCm}
@@ -279,7 +278,22 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
               className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium tabular-nums"
             />
           </div>
-          <div className="sm:col-span-5">
+          <div className="sm:col-span-2">
+            <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
+              <span>Lienzos</span>
+              <FieldHelpButton helpKey="lienzos" />
+            </label>
+            <input
+              type="number"
+              step="1"
+              min="1"
+              value={lienzosStr}
+              onChange={(e) => setLienzosStr(e.target.value)}
+              placeholder="Auto"
+              className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium tabular-nums"
+            />
+          </div>
+          <div className="sm:col-span-3">
             <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
               <span>Producto final o categoría</span>
               <FieldHelpButton helpKey="producto_final" />
@@ -349,7 +363,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
             className="flex-1 min-w-[200px] inline-flex items-center justify-center gap-2 rounded-lg bg-stone-900 text-white py-2.5 px-4 text-sm font-semibold hover:bg-stone-800 disabled:opacity-50"
           >
             <Calculator className="h-4 w-4" />
-            {loading ? "Calculando precios por modelo..." : "Calcular cotización por modelo"}
+            {loading ? "Calculando estimación por modelo..." : "Calcular estimación por modelo"}
           </button>
           <button
             type="button"
@@ -365,7 +379,14 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
         <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-800">{error}</div>
       )}
 
-      {result && <QuickQuoteVariantsTable result={result} onConvert={triggerConvert} />}
+      {result && (
+        <QuickQuoteVariantsTable
+          result={result}
+          productCode={activeProduct?.product_code ?? null}
+          productName={activeProduct?.name ?? null}
+          onConvert={triggerConvert}
+        />
+      )}
     </div>
   );
 }

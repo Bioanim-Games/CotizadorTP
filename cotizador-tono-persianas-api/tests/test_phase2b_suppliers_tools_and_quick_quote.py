@@ -240,12 +240,30 @@ def test_quick_quote_per_model_variants_and_edited_insumos(client: TestClient) -
         assert Decimal(v["hardware_cost"]) == Decimal("120.00")
         assert Decimal(v["unit_total_with_tax"]) > Decimal(v["unit_net_price"])
 
-    # Filtered to MODELO B -> single exact variant
+    # Filtered to MODELO B -> single variant (auto lienzos = 1)
     res_single = client.post(
         "/api/v1/quick-quote/estimate",
         headers=OWNER_HDR,
         json={"approx_width_cm": 200, "approx_height_cm": 180, "product_id": prod["id"], "model": "MODELO B"},
     )
     assert res_single.status_code == 200
-    assert len(res_single.json()["variants"]) == 1
-    assert res_single.json()["variants"][0]["model"] == "MODELO B"
+    v_auto = res_single.json()["variants"][0]
+    assert v_auto["model"] == "MODELO B"
+    assert v_auto["applied_lienzos"] == 1
+
+    # Explicit manual_lienzos=2 doubles fabric cost and sets applied_lienzos=2
+    res_two = client.post(
+        "/api/v1/quick-quote/estimate",
+        headers=OWNER_HDR,
+        json={
+            "approx_width_cm": 200,
+            "approx_height_cm": 180,
+            "product_id": prod["id"],
+            "model": "MODELO B",
+            "manual_lienzos": 2,
+        },
+    )
+    assert res_two.status_code == 200, res_two.text
+    v_two = res_two.json()["variants"][0]
+    assert v_two["applied_lienzos"] == 2
+    assert Decimal(v_two["fabric_cost"]) == Decimal(v_auto["fabric_cost"]) * 2

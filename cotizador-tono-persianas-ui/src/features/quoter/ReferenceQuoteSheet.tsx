@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CodeRenameHint } from "@/components/ui/CodeRenameHint";
 import type { ClientQuoteRow } from "@/domain/bomPreviewMath";
+import { formatClientHeaderText, parseObservationLines } from "@/domain/folioUtils";
 import {
   formatClientProductName,
   formatSpanishDate,
@@ -37,7 +38,8 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
     "Vigencia de cotización 30 días naturales",
     "Tiempo de entrega 4 días hábiles",
   ];
-  const defaultObs = settings?.default_observations ?? [];
+  const clientHeaderText = formatClientHeaderText(draft.client_name_snapshot, draft.client_address_snapshot);
+  const observationLines = parseObservationLines(draft.observations);
   const bannerEnabled = settings?.promo_banner_config?.enabled ?? true;
   const dateText = formatSpanishDate();
 
@@ -118,9 +120,7 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
             {/* Client Bar */}
             <div className="pt-0.5 flex flex-wrap items-baseline gap-3">
               <span className="text-[10px] font-extrabold tracking-wider text-stone-700">CLIENTE</span>
-              <span className="text-sm font-extrabold uppercase">
-                {draft.client_name_snapshot.trim() || "SIN NOMBRE"}
-              </span>
+              <span className="text-sm font-extrabold uppercase">{clientHeaderText}</span>
             </div>
 
             {/* Items Table */}
@@ -254,17 +254,16 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
                         <li key={i}>{t}</li>
                       ))}
                     </ul>
-                    <div>
-                      <div className="font-bold text-[10px] mb-1">OBSERVACIONES</div>
-                      <div className="text-[10px] leading-snug space-y-0.5">
-                        {defaultObs.map((o, i) => (
-                          <div key={i}>{o}</div>
-                        ))}
-                        {draft.observations.trim() && (
-                          <div className="font-bold pt-0.5">{draft.observations.trim()}</div>
-                        )}
+                    {observationLines.length > 0 && (
+                      <div>
+                        <div className="font-bold text-[10px] mb-1">OBSERVACIONES</div>
+                        <div className="text-[10px] leading-snug space-y-0.5">
+                          {observationLines.map((o, i) => (
+                            <div key={i}>{o}</div>
+                          ))}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   <div className="col-span-4 space-y-1">

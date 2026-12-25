@@ -74,8 +74,10 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
             left=None,
             right=None,
             clearance_overrides=[],
-            manual_lienzos=None,
-            lienzo_override_reason=None,
+            manual_lienzos=payload.manual_lienzos,
+            lienzo_override_reason=(
+                "Estimación rápida con lienzos manuales" if payload.manual_lienzos is not None else None
+            ),
             settings=settings,
         )
         pinfo = prices.get(fab.id)
@@ -116,6 +118,7 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
             color_variant=fab.color_variant,
             fabric_sku=fab.internal_code,
             roll_width_cm=lay.selected_roll_width_cm,
+            applied_lienzos=lay.applied_lienzos,
             unit_net_price=net_price,
             unit_total_with_tax=total_with_tax,
             fabric_cost=fabric_cost,

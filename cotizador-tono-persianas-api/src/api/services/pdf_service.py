@@ -64,6 +64,18 @@ def _format_tax_rate_pct(rate: Decimal | float) -> str:
     return text or "0"
 
 
+def _build_client_header_text(name: str | None, address: str | None) -> str:
+    client_name = (name or "").strip() or "SIN NOMBRE"
+    client_addr = (address or "").strip()
+    return f"{client_name}, {client_addr}" if client_addr else client_name
+
+
+def _resolve_observation_lines(observations: str | None, default_obs: list[str] | None) -> list[str]:
+    if observations is None:
+        return [str(s).strip() for s in (default_obs or []) if str(s).strip()]
+    return [line.strip() for line in observations.splitlines() if line.strip()]
+
+
 def _row_weight(text_desc: str) -> float:
     return 1.3 if len(text_desc or "") > 68 else 1.0
 
@@ -178,6 +190,36 @@ def _build_pdf_rows(quote: Any) -> list[dict[str, Any]]:
     return rows
 
 
+def render_quote_html(
+    quote: Any,
+    profile: dict[str, Any],
+    installments: list[dict[str, Any]],
+) -> str:
+    """Render the official WeasyPrint HTML document for a quote."""
+    pages = paginate_quote_rows(_build_pdf_rows(quote))
+    client_header_text = _build_client_header_text(
+        getattr(quote, "client_name_snapshot", None),
+        getattr(quote, "client_address_snapshot", None),
+    )
+    observation_lines = _resolve_observation_lines(
+        getattr(quote, "observations", None),
+        profile.get("default_observations"),
+    )
+    return _jinja_env.get_template("quote.html").render(
+        quote=quote,
+        folio_display=quote.folio_display,
+        spanish_date=format_spanish_date(quote.created_at),
+        tax_rate_pct=_format_tax_rate_pct(quote.tax_rate),
+        client_header_text=client_header_text,
+        observation_lines=observation_lines,
+        profile=profile,
+        pages=pages,
+        installments=installments,
+        logo_data_uri=_load_asset_data_uri("tonopersianasLogo.jpg", "image/jpeg"),
+        banner_data_uri=_load_asset_data_uri("banner_citibanamex_3msi.png", "image/png"),
+    )
+
+
 def generate_and_archive_server_pdf(
     db: Session,
     quote_id: uuid.UUID,
@@ -214,19 +256,7 @@ def generate_and_archive_server_pdf(
         "promo_banner_config": settings.promo_banner_config,
     }
     installments = snapshot.get("installments", [])
-    pages = paginate_quote_rows(_build_pdf_rows(quote))
-
-    html = _jinja_env.get_template("quote.html").render(
-        quote=quote,
-        folio_display=quote.folio_display,
-        spanish_date=format_spanish_date(quote.created_at),
-        tax_rate_pct=_format_tax_rate_pct(quote.tax_rate),
-        profile=profile,
-        pages=pages,
-        installments=installments,
-        logo_data_uri=_load_asset_data_uri("tonopersianasLogo.jpg", "image/jpeg"),
-        banner_data_uri=_load_asset_data_uri("banner_citibanamex_3msi.png", "image/png"),
-    )
+    html = render_quote_html(quote=quote, profile=profile, installments=installments)
     pdf_bytes = weasyprint.HTML(string=html).write_pdf()
 
     provider = storage or get_pdf_storage()

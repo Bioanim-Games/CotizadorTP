@@ -88,7 +88,7 @@ export function buildQuotePayload(draft: QuoteDraftRecord) {
     discount_value: draft.discount_value,
     manual_total_amount: null,
     total_override_reason: null,
-    observations: draft.observations || null,
+    observations: draft.observations,
     blinds: draft.blinds.map((b) => ({
       room_label: b.room_label || null,
       product_id: b.product_id || null,
@@ -192,6 +192,7 @@ export const apiClient = {
     product_id?: string;
     fabric_category_id?: string;
     model?: string;
+    manual_lienzos?: number | null;
     bom_template_id?: string | null;
     bom_items_override?: Array<{
       material_id: string | null;
