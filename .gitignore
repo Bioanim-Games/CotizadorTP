@@ -1,0 +1,41 @@
+# Node / Yarn / Vite
+node_modules/
+dist/
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+.pnp.*
+
+# Python / uv / pytest
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+cotizador-tono-persianas-api/.env
+cotizador-tono-persianas-ui/.env
+
+# Private Quote PDF Storage (NEVER upload customer quotes to GitHub)
+cotizador-tono-persianas-api/storage/
+cotizador-tono-persianas-api/storage/pdfs/
+*.pdf
+
+# Local temporary DBs & OS artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
+*:mshield

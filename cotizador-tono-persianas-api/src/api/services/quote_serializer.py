@@ -1,0 +1,140 @@
+"""JSON serialization helper for Quote ORM graphs."""
+
+from api.models.enums import QuoteStatus
+from api.models.quoter import Quote
+from api.schemas.quoter import QuotePdfOut
+
+
+def serialize_quote(q: Quote) -> dict:
+    owner = q.owner
+    return {
+        "id": str(q.id),
+        "client_id": str(q.client_id) if q.client_id else None,
+        "client_name_snapshot": q.client_name_snapshot,
+        "client_address_snapshot": q.client_address_snapshot,
+        "client_phone_snapshot": q.client_phone_snapshot,
+        "folio_base": q.folio_base,
+        "folio_year": q.folio_year,
+        "yearly_seq": q.yearly_seq,
+        "folio_display": q.folio_display,
+        "is_folio_finalized": q.is_folio_finalized,
+        "status": q.status.value,
+        "owner_user_id": str(q.owner_user_id),
+        "owner_name": owner.full_name if owner else "",
+        "owner_email": owner.email if owner else "",
+        "owner_operator_code": owner.operator_code if owner else "",
+        "created_by": str(q.created_by),
+        "sent_at": q.sent_at.isoformat() if q.sent_at else None,
+        "sold_at": q.sold_at.isoformat() if q.sold_at else None,
+        "cancelled_at": q.cancelled_at.isoformat() if q.cancelled_at else None,
+        "cancelled_from_status": q.cancelled_from_status.value if q.cancelled_from_status else None,
+        "can_delete_draft": q.status == QuoteStatus.BORRADOR and q.sent_at is None,
+        "currency_code": q.currency_code,
+        "currency_suffix": q.currency_suffix,
+        "tax_enabled": q.tax_enabled,
+        "tax_label": q.tax_label,
+        "tax_rate": str(q.tax_rate),
+        "markup_multiplier": str(q.markup_multiplier),
+        "discount_code": q.discount_code,
+        "discount_label": q.discount_label,
+        "discount_type": q.discount_type.value,
+        "discount_value": str(q.discount_value),
+        "subtotal_amount": str(q.subtotal_amount),
+        "discount_amount": str(q.discount_amount),
+        "taxable_base": str(q.taxable_base),
+        "tax_amount": str(q.tax_amount),
+        "total_amount": str(q.total_amount),
+        "total_blinds_count": q.total_blinds_count,
+        "has_manual_overrides": q.has_manual_overrides,
+        "has_stale_prices": q.has_stale_prices,
+        "override_badge": "Cotización con modificaciones manuales" if q.has_manual_overrides else None,
+        "observations": q.observations,
+        "calculation_snapshot": q.calculation_snapshot,
+        "cloned_from_quote_id": str(q.cloned_from_quote_id) if q.cloned_from_quote_id else None,
+        "created_at": q.created_at.isoformat(),
+        "updated_at": q.updated_at.isoformat(),
+        "blinds": [
+            {
+                "id": str(b.id),
+                "sort_order": b.sort_order,
+                "room_label": b.room_label,
+                "product_id": str(b.product_id) if b.product_id else None,
+                "product_code_snapshot": b.product_code_snapshot or b.internal_code_snapshot,
+                "material_id": str(b.material_id),
+                "manual_material_override": bool(b.manual_material_override),
+                "internal_code_snapshot": b.internal_code_snapshot,
+                "fabric_name_snapshot": b.fabric_name_snapshot,
+                "width_cm": str(b.width_cm),
+                "height_cm": str(b.height_cm),
+                "clearance_top_cm": str(b.clearance_top_cm),
+                "clearance_bottom_cm": str(b.clearance_bottom_cm),
+                "clearance_left_cm": str(b.clearance_left_cm),
+                "clearance_right_cm": str(b.clearance_right_cm),
+                "clearance_overrides": b.clearance_overrides,
+                "tube_allowance_cm": str(b.tube_allowance_cm),
+                "effective_width_cm": str(b.effective_width_cm),
+                "effective_drop_cm": str(b.effective_drop_cm),
+                "selected_roll_width_cm": str(b.selected_roll_width_cm),
+                "is_rotated": b.is_rotated,
+                "calculated_lienzos": b.calculated_lienzos,
+                "applied_lienzos": b.applied_lienzos,
+                "lienzo_override_reason": b.lienzo_override_reason,
+                "fabric_linear_meters": str(b.fabric_linear_meters),
+                "fabric_unit_price_snapshot": str(b.fabric_unit_price_snapshot),
+                "stale_price_warning": b.stale_price_warning,
+                "bom_template_id": str(b.bom_template_id) if b.bom_template_id else None,
+                "fabric_cost": str(b.fabric_cost),
+                "hardware_cost": str(b.hardware_cost),
+                "unit_net_price": str(b.unit_net_price),
+                "quantity": b.quantity,
+                "line_total_net": str(b.line_total_net),
+                "price_per_m2": str(b.price_per_m2),
+                "warnings": b.warnings,
+            }
+            for b in q.blinds
+        ],
+        "bom_items": [
+            {
+                "id": str(bi.id),
+                "quote_blind_id": str(bi.quote_blind_id),
+                "material_id": str(bi.material_id) if bi.material_id else None,
+                "is_custom_item": bool(bi.is_custom_item),
+                "internal_code_snapshot": bi.internal_code_snapshot,
+                "material_name_snapshot": bi.material_name_snapshot,
+                "quantity": str(bi.quantity),
+                "unit_of_measure": bi.unit_of_measure,
+                "unit_price_snapshot": str(bi.unit_price_snapshot),
+                "manual_unit_price": str(bi.manual_unit_price) if bi.manual_unit_price is not None else None,
+                "stale_price_warning": bi.stale_price_warning,
+                "line_cost": str(bi.line_cost),
+                "is_manual_edit": bi.is_manual_edit,
+                "override_reason": bi.override_reason,
+            }
+            for bi in q.bom_items
+        ],
+        "service_items": [
+            {
+                "id": str(s.id),
+                "material_id": str(s.material_id) if s.material_id else None,
+                "code_snapshot": s.code_snapshot,
+                "description": s.description,
+                "quantity": str(s.quantity),
+                "unit_price": str(s.unit_price),
+                "line_total": str(s.line_total),
+            }
+            for s in q.service_items
+        ],
+        "override_logs": [
+            {
+                "id": str(o.id),
+                "target_type": o.target_type.value,
+                "field_name": o.field_name,
+                "calculated_value": o.calculated_value,
+                "overridden_value": o.overridden_value,
+                "reason": o.reason,
+                "created_at": o.created_at.isoformat(),
+            }
+            for o in q.override_logs
+        ],
+        "pdfs": [QuotePdfOut.model_validate(p).model_dump(mode="json") for p in q.pdfs],
+    }

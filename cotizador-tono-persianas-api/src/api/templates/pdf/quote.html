@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cotización {{ folio_display }} — Toño Persianas</title>
+  <style>
+    @page { size: letter landscape; margin: 7mm 9mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Noto Sans', 'DejaVu Sans', Arial, sans-serif;
+      color: #1c1917;
+      margin: 0;
+      font-size: 10px;
+      line-height: 1.32;
+    }
+    .sheet {
+      border: 1.8px solid #1c1917;
+      border-radius: 8px;
+      background: #ffffff;
+      padding: 14px 18px;
+    }
+    .sheet-break {
+      page-break-after: always;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+    .logo-img {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1px solid #e7e5e4;
+      flex-shrink: 0;
+    }
+    .brand-center { text-align: center; flex: 1; padding-top: 2px; }
+    .brand-center h1 {
+      font-family: Georgia, 'DejaVu Serif', serif;
+      font-size: 24px;
+      margin: 0 0 3px;
+      letter-spacing: 0.5px;
+      font-weight: 700;
+    }
+    .brand-center .slogan { font-size: 11px; margin: 0 0 2px; color: #292524; }
+    .brand-center .values { font-size: 10px; font-weight: 600; letter-spacing: 0.4px; margin: 0; }
+    .folio-box { text-align: right; min-width: 220px; }
+    .folio-code { color: #dc2626; font-weight: 800; font-size: 11.5px; }
+    .doc-title { font-size: 21px; font-weight: 800; margin: 2px 0 8px; line-height: 1.1; }
+    .doc-date { font-size: 10px; font-weight: 700; }
+    .page-indicator { font-size: 8.5px; color: #57534e; font-weight: 700; margin-top: 2px; }
+
+    .client-bar {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      margin: 0 0 10px;
+    }
+    .client-bar .label { font-size: 9px; font-weight: 800; color: #44403c; }
+    .client-bar .name { font-size: 13px; font-weight: 800; text-transform: uppercase; }
+
+    table.items { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    table.items thead tr { border: 1.2px solid #1c1917; background: #fafaf9; }
+    table.items th {
+      padding: 5px 6px;
+      font-size: 9px;
+      font-weight: 800;
+      text-align: center;
+    }
+    table.items th.left, table.items td.left { text-align: left; }
+    table.items th.right, table.items td.right { text-align: right; }
+    table.items th.center, table.items td.center { text-align: center; }
+    table.items tbody tr { border-bottom: 1px solid #e7e5e4; }
+    table.items td { padding: 4.5px 6px; font-size: 10px; vertical-align: middle; }
+    table.items td.code-cell { font-family: 'DejaVu Sans Mono', monospace; font-weight: 700; font-size: 9.5px; }
+    tr.brought-row { background: #f5f5f4; font-weight: 700; color: #44403c; }
+    tr.subtotal-carry-row { border-top: 1.4px solid #1c1917; border-bottom: 1.4px solid #1c1917; background: #fafaf9; font-weight: 800; font-size: 10.5px; }
+    tr.discount-row td { color: #dc2626; font-weight: 800; font-size: 10.5px; border-bottom: none; padding-top: 6px; }
+    .continue-note { text-align: right; font-size: 9px; font-weight: 700; color: #57534e; margin-top: 4px; }
+
+    .mid-section {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-top: 4px;
+      margin-bottom: 12px;
+    }
+    .banner-wrap { width: 320px; }
+    .banner-img { width: 100%; max-height: 74px; object-fit: contain; display: block; }
+    .totals-wrap { display: flex; align-items: flex-end; gap: 14px; margin-left: auto; }
+    .blinds-count {
+      text-align: center;
+      min-width: 72px;
+      border-bottom: 1.4px solid #1c1917;
+      padding-bottom: 3px;
+    }
+    .blinds-count .lbl { font-size: 9.5px; font-weight: 700; margin-bottom: 4px; }
+    .blinds-count .num { font-size: 13px; font-weight: 800; }
+    table.totals { border-collapse: collapse; min-width: 245px; }
+    table.totals td { padding: 3px 6px; font-size: 11px; font-weight: 800; }
+    table.totals tr.line-top td { border-top: 1.1px solid #1c1917; }
+    table.totals tr.line-bottom td { border-bottom: 1.5px solid #1c1917; }
+    table.totals tr.discount td { color: #dc2626; }
+    table.totals tr.grand td { font-size: 13px; }
+
+    .footer-grid {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 14px;
+      padding-top: 8px;
+      border-top: 1px solid #e7e5e4;
+    }
+    .col-terms { width: 32%; font-size: 9.5px; }
+    .col-terms ul { margin: 0 0 10px; padding: 0; list-style: none; }
+    .col-terms li { margin-bottom: 2px; }
+    .obs-title { font-weight: 800; font-size: 8.8px; margin-bottom: 2px; }
+    .obs-list { font-size: 8.8px; line-height: 1.4; }
+
+    .col-payment { width: 36%; font-size: 9.5px; }
+    .col-payment h4 { margin: 0 0 3px; font-size: 9px; font-weight: 800; }
+    .col-payment p { margin: 0 0 2px; }
+    .contact-row { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-weight: 800; font-size: 9.8px; }
+    .icon-svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    .col-installments { width: 30%; }
+    .a-pagar { text-align: right; font-weight: 800; font-size: 10px; margin-bottom: 3px; }
+    table.plans { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+    table.plans td.boxed { border: 1.1px solid #1c1917; padding: 2.5px 6px; font-weight: 800; }
+    table.plans td.total-col { border: none; padding: 2.5px 4px 2.5px 8px; text-align: right; font-weight: 800; }
+    .card-note { font-size: 9px; margin-top: 4px; }
+    .address-block { margin-top: 10px; font-size: 9.5px; text-align: right; }
+  </style>
+</head>
+<body>
+  {% for page in pages %}
+  <div class="sheet{% if not page.is_final_page %} sheet-break{% endif %}">
+    <div class="header">
+      <div>
+        {% if logo_data_uri %}
+        <img class="logo-img" src="{{ logo_data_uri }}" alt="Toño Persianas" />
+        {% endif %}
+      </div>
+      <div class="brand-center">
+        <h1>{{ profile.brand_name | upper }}</h1>
+        <p class="slogan">{{ profile.slogan }}</p>
+        <p class="values">{{ profile.values_line }}</p>
+      </div>
+      <div class="folio-box">
+        <div class="folio-code">FOLIO {{ folio_display }}</div>
+        <div class="doc-title">Cotización</div>
+        <div class="doc-date">{{ spanish_date }}</div>
+        {% if page.total_pages > 1 %}
+        <div class="page-indicator">Página {{ page.page_number }} de {{ page.total_pages }}</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="client-bar">
+      <span class="label">CLIENTE</span>
+      <span class="name">{{ quote.client_name_snapshot }}</span>
+    </div>
+
+    <table class="items">
+      <thead>
+        <tr>
+          <th class="center" style="width: 11%;">CÓDIGO</th>
+          <th class="left" style="width: 51%;">PRODUCTO</th>
+          <th class="center" style="width: 9%;">CANTIDAD</th>
+          <th class="right" style="width: 11%;">PRECIO</th>
+          <th class="right" style="width: 11%;">IMPORTE</th>
+          <th class="right" style="width: 7%;">$/m2</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% if page.page_number > 1 %}
+        <tr class="brought-row">
+          <td class="center">—</td>
+          <td class="left" colspan="3">SUBTOTAL ACUMULADO DE PÁGINA ANTERIOR</td>
+          <td class="right">$ &nbsp; {{ "{:,.0f}".format(page.brought_forward) }}</td>
+          <td></td>
+        </tr>
+        {% endif %}
+
+        {% for r in page.rows %}
+        <tr>
+          <td class="center code-cell">{{ r.code }}</td>
+          <td class="left">{{ r.description_full }}</td>
+          <td class="center">{{ r.quantity_display }}</td>
+          <td class="right">$ &nbsp; {{ "{:,.0f}".format(r.unit_price) }}</td>
+          <td class="right">$ &nbsp; {{ "{:,.0f}".format(r.line_total) }}</td>
+          <td class="right">{% if r.price_per_m2 is not none %}$ &nbsp; {{ "{:,.0f}".format(r.price_per_m2) }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+
+        {% if not page.is_final_page %}
+        <tr class="subtotal-carry-row">
+          <td class="right" colspan="4">SUBTOTAL ACUMULADO (Pág. {{ page.page_number }} de {{ page.total_pages }}):</td>
+          <td class="right">$ &nbsp; {{ "{:,.0f}".format(page.cumulative_subtotal) }}</td>
+          <td class="left" style="font-size: 9px;">{{ quote.currency_suffix }}</td>
+        </tr>
+        {% endif %}
+
+        {% if page.is_final_page and quote.discount_amount > 0 %}
+        <tr class="discount-row">
+          <td class="center">{{ quote.discount_code or 'DESC' }}</td>
+          <td class="left">{{ quote.discount_label or 'PROMOCIÓN DESCUENTO' }}</td>
+          <td></td>
+          <td></td>
+          <td class="right">-$ &nbsp; {{ "{:,.0f}".format(quote.discount_amount) }}</td>
+          <td></td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+
+    {% if not page.is_final_page %}
+    <div class="continue-note">Continúa en la página {{ page.page_number + 1 }} de {{ page.total_pages }} →</div>
+    {% else %}
+    <div class="mid-section">
+      <div class="banner-wrap">
+        {% if profile.promo_banner_config and profile.promo_banner_config.enabled and banner_data_uri %}
+        <img class="banner-img" src="{{ banner_data_uri }}" alt="3 Meses Sin Interés" />
+        {% endif %}
+      </div>
+      <div class="totals-wrap">
+        <div class="blinds-count">
+          <div class="lbl">PERSIANAS</div>
+          <div class="num">{{ quote.total_blinds_count }}</div>
+        </div>
+        <table class="totals">
+          <tr>
+            <td class="right" style="font-size: 9.5px;">SUBTOTAL:</td>
+            <td class="right">$ &nbsp; {{ "{:,.0f}".format(quote.subtotal_amount) }}</td>
+            <td>{{ quote.currency_suffix }}</td>
+          </tr>
+          {% if quote.discount_amount > 0 %}
+          <tr class="discount line-top">
+            <td class="right" style="font-size: 9.5px;">DESCUENTO</td>
+            <td class="right">-$ &nbsp; {{ "{:,.0f}".format(quote.discount_amount) }}</td>
+            <td>{{ quote.currency_suffix }}</td>
+          </tr>
+          {% endif %}
+          {% if quote.tax_enabled %}
+          <tr class="line-top">
+            <td class="right" style="font-size: 9.5px;">{{ quote.tax_label }} ({{ tax_rate_pct }}%):</td>
+            <td class="right">$ &nbsp; {{ "{:,.0f}".format(quote.tax_amount) }}</td>
+            <td>{{ quote.currency_suffix }}</td>
+          </tr>
+          {% endif %}
+          <tr class="grand line-top line-bottom">
+            <td class="right">TOTAL:</td>
+            <td class="right">$ &nbsp; {{ "{:,.0f}".format(quote.total_amount) }}</td>
+            <td>{{ quote.currency_suffix }}</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="footer-grid">
+      <div class="col-terms">
+        <ul>
+          {% for term in profile.commercial_terms %}
+          <li>{{ term }}</li>
+          {% endfor %}
+        </ul>
+        <div class="obs-title">OBSERVACIONES</div>
+        <div class="obs-list">
+          {% for obs in profile.default_observations %}
+          <div>{{ obs }}</div>
+          {% endfor %}
+          {% if quote.observations %}
+          <div style="margin-top: 3px; font-weight: 700;">{{ quote.observations }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="col-payment">
+        <h4>FORMAS DE PAGO</h4>
+        {% if profile.payment_methods.cards_note %}<p>{{ profile.payment_methods.cards_note }}</p>{% endif %}
+        {% if profile.payment_methods.clabe %}<p>CLABE Interbancaria: <strong>{{ profile.payment_methods.clabe }}</strong></p>{% endif %}
+        {% if profile.payment_methods.beneficiary %}<p>Transferencia o cheque a nombre de:<br/><strong>{{ profile.payment_methods.beneficiary }}</strong></p>{% endif %}
+        {% if profile.payment_methods.rfc %}<p>RFC {{ profile.payment_methods.rfc }}</p>{% endif %}
+
+        {% if profile.contact_info.phone %}
+        <div class="contact-row">
+          <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#25D366"/><path fill="#fff" d="M16.5 14.3c-.3-.1-1.6-.8-1.9-.9-.2-.1-.4-.1-.6.1-.2.3-.7.9-.8 1-.2.2-.3.2-.6.1-.3-.1-1.2-.4-2.2-1.4-.8-.7-1.4-1.6-1.5-1.9-.2-.3 0-.4.1-.6l.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.3 0-.5-.1-.1-.6-1.4-.8-1.9-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.3.3-1 1-1 2.3s1 2.7 1.1 2.9c.1.2 2 3 4.8 4.2.7.3 1.2.5 1.6.6.7.2 1.3.2 1.8.1.5-.1 1.6-.7 1.8-1.3.2-.6.2-1.2.2-1.3-.1-.1-.3-.2-.6-.3z"/></svg>
+          <span>{{ profile.contact_info.phone }}</span>
+        </div>
+        {% endif %}
+        {% if profile.contact_info.email %}
+        <div class="contact-row">
+          <svg class="icon-svg" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2" fill="#EA4335"/><path fill="#fff" d="M4 6l8 6 8-6v2l-8 6-8-6z"/></svg>
+          <span>{{ profile.contact_info.email }}</span>
+        </div>
+        {% endif %}
+        {% if profile.contact_info.facebook %}
+        <div class="contact-row">
+          <svg class="icon-svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="4" fill="#1877F2"/><path fill="#fff" d="M13.5 21v-7.5h2.5l.4-3h-2.9V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.5V21h3z"/></svg>
+          <span>{{ profile.contact_info.facebook }}</span>
+        </div>
+        {% endif %}
+        {% if profile.contact_info.instagram %}
+        <div class="contact-row">
+          <svg class="icon-svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="5" fill="#E1306C"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17.2" cy="6.8" r="1.2" fill="#fff"/></svg>
+          <span>{{ profile.contact_info.instagram }}</span>
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="col-installments">
+        {% if installments %}
+        <div class="a-pagar">A PAGAR:</div>
+        <table class="plans">
+          {% for p in installments %}
+          <tr>
+            <td class="boxed" style="text-align: center; width: 38%;">{{ p.label }}</td>
+            <td class="boxed" style="text-align: right; width: 32%;">$ &nbsp; {{ "{:,.0f}".format(p.installment_amount|float) }}</td>
+            <td class="total-col" style="width: 30%;">$ &nbsp; {{ "{:,.0f}".format(p.financed_total|float) }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        <div class="card-note">* Pagando con tarjeta de crédito</div>
+        {% endif %}
+        <div class="address-block">
+          {% if profile.contact_info.address_line_1 %}<div><strong>{{ profile.contact_info.address_line_1 }}</strong></div>{% endif %}
+          {% if profile.contact_info.address_line_2 %}<div>{{ profile.contact_info.address_line_2 }}</div>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</body>
+</html>
