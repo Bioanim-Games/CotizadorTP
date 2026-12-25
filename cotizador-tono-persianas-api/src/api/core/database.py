@@ -194,6 +194,15 @@ def install_sqlite_triggers_and_views(target_engine: Engine) -> None:
 
     with target_engine.begin() as conn:
         _ensure_sqlite_column(conn, "user_profiles", "operator_code", "VARCHAR(4) NOT NULL DEFAULT 'OP'")
+        _ensure_sqlite_column(conn, "user_profiles", "password_hash", "TEXT")
+        _ensure_sqlite_column(conn, "user_profiles", "must_change_password", "BOOLEAN NOT NULL DEFAULT 0")
+        _ensure_sqlite_column(conn, "user_profiles", "password_updated_at", "DATETIME")
+        _ensure_sqlite_column(conn, "user_profiles", "totp_secret", "TEXT")
+        _ensure_sqlite_column(conn, "user_profiles", "totp_enabled", "BOOLEAN NOT NULL DEFAULT 0")
+        _ensure_sqlite_column(conn, "user_profiles", "backup_codes_hashes", "JSON NOT NULL DEFAULT '[]'")
+        _ensure_sqlite_column(conn, "user_profiles", "failed_login_attempts", "SMALLINT NOT NULL DEFAULT 0")
+        _ensure_sqlite_column(conn, "user_profiles", "locked_until", "DATETIME")
+        _ensure_sqlite_column(conn, "user_profiles", "last_login_at", "DATETIME")
         _ensure_sqlite_column(conn, "quotes", "client_address_snapshot", "TEXT")
         _ensure_sqlite_column(conn, "quotes", "client_phone_snapshot", "VARCHAR(40)")
         _ensure_sqlite_column(conn, "quotes", "is_folio_finalized", "BOOLEAN NOT NULL DEFAULT 0")

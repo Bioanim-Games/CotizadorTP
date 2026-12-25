@@ -31,6 +31,63 @@ export interface UserProfile {
   role: UserRole;
   operator_code?: string;
   is_active: boolean;
+  has_password?: boolean;
+  must_change_password?: boolean;
+  totp_enabled?: boolean;
+  last_login_at?: string | null;
+}
+
+export interface AuthStatus {
+  auth_enforce_passwords: boolean;
+  totp_feature_enabled: boolean;
+  has_users: boolean;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: UserProfile;
+  transition_mode: boolean;
+}
+
+export interface VaultStatus {
+  configured: boolean;
+  is_locked: boolean;
+  locked_until: string | null;
+}
+
+export interface VaultUnlockResponse {
+  vault_token: string;
+  expires_at: string;
+  actor_source: "MASTER_PASSWORD" | "OWNER_SESSION";
+}
+
+export interface VaultUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  operator_code: string;
+  is_active: boolean;
+  has_password: boolean;
+  must_change_password: boolean;
+  totp_enabled: boolean;
+  failed_login_attempts: number;
+  locked_until: string | null;
+  last_login_at: string | null;
+  password_updated_at: string | null;
+  created_at: string;
+}
+
+export interface VaultAuditLog {
+  id: string;
+  event_type: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  target_user_id: string | null;
+  target_name: string | null;
+  details_json: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface InstallmentPlan {

@@ -1,10 +1,8 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { apiClient, setApiAccessToken } from "@/services/apiClient";
-import type { UserProfile, UserRole } from "@/types/domain";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { ApiError, apiClient, setApiAccessToken } from "@/services/apiClient";
+import type { AuthStatus, UserProfile } from "@/types/domain";
 
 const SESSION_STORAGE_KEY = "tono_persianas_session_v1";
-const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 
 interface StoredSession {
   accessToken: string;
@@ -14,129 +12,125 @@ interface StoredSession {
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
-  isSupabaseConfigured: boolean;
+  authStatus: AuthStatus;
   loginWithPassword: (email: string, password: string) => Promise<void>;
-  loginDevRole: (role: UserRole) => Promise<void>;
+  refreshUser: () => Promise<void>;
   logout: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
-
-const DEV_FALLBACKS: Record<UserRole, UserProfile> = {
-  owner: {
-    id: "00000000-0000-0000-0000-000000000001",
-    email: "dueno@tonopersianas.mx",
-    full_name: "Dueño Toño Persianas",
-    role: "owner",
-    operator_code: "AP",
-    is_active: true,
-  },
-  admin: {
-    id: "00000000-0000-0000-0000-000000000003",
-    email: "admin@tonopersianas.mx",
-    full_name: "Administrador Toño Persianas",
-    role: "admin",
-    operator_code: "AD",
-    is_active: true,
-  },
-  operator: {
-    id: "00000000-0000-0000-0000-000000000002",
-    email: "operador@tonopersianas.mx",
-    full_name: "Operador Toño Persianas",
-    role: "operator",
-    operator_code: "OP",
-    is_active: true,
-  },
+const DEFAULT_AUTH_STATUS: AuthStatus = {
+  auth_enforce_passwords: false,
+  totp_feature_enabled: false,
+  has_users: true,
 };
+
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(DEFAULT_AUTH_STATUS);
 
-  useEffect(() => {
+  const logout = useCallback((): void => {
+    setApiAccessToken(null);
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    setUser(null);
+  }, []);
+
+  const refreshUser = useCallback(async (): Promise<void> => {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) {
-      setLoading(false);
-      return;
-    }
+    if (!raw) return;
     try {
       const parsed = JSON.parse(raw) as StoredSession;
-      setApiAccessToken(parsed.accessToken);
-      setUser(parsed.user);
+      const fresh = await apiClient.getMe();
+      setUser(fresh);
+      localStorage.setItem(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ accessToken: parsed.accessToken, user: fresh }),
+      );
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        logout();
+      }
+    }
+  }, [logout]);
+
+  useEffect(() => {
+    let active = true;
+    const bootstrap = async () => {
       if (navigator.onLine) {
         apiClient
-          .getMe()
-          .then((fresh) => {
+          .getAuthStatus()
+          .then((st) => {
+            if (active) setAuthStatus(st);
+          })
+          .catch(() => {
+            // Mantener estado de respaldo sin conexión
+          });
+      }
+
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(raw) as StoredSession;
+        // Descartar tokens locales legados (dev-owner/dev-admin/dev-operator) para exigir sesión JWT real desde BD
+        if (!parsed.accessToken || parsed.accessToken.startsWith("dev-")) {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+          setApiAccessToken(null);
+          if (active) setLoading(false);
+          return;
+        }
+        setApiAccessToken(parsed.accessToken);
+        if (active) setUser(parsed.user);
+
+        if (navigator.onLine) {
+          try {
+            const fresh = await apiClient.getMe();
+            if (!active) return;
             setUser(fresh);
             localStorage.setItem(
               SESSION_STORAGE_KEY,
               JSON.stringify({ accessToken: parsed.accessToken, user: fresh }),
             );
-          })
-          .catch(() => {
-            // Mantener sesión en caché sin conexión
-          })
-          .finally(() => setLoading(false));
-      } else {
-        setLoading(false);
+          } catch (err) {
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+              logout();
+            }
+          }
+        }
+      } catch {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      setLoading(false);
-    }
-  }, []);
+    };
 
-  async function loginWithPassword(email: string, password: string): Promise<void> {
-    if (!isSupabaseConfigured) {
-      throw new Error("Configura VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY o usa el acceso local de desarrollo.");
-    }
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        apikey: SUPABASE_ANON_KEY,
-      },
-      body: JSON.stringify({ email: email.trim(), password }),
+    void bootstrap();
+    return () => {
+      active = false;
+    };
+  }, [logout]);
+
+  const loginWithPassword = useCallback(async (email: string, password: string): Promise<void> => {
+    const res = await apiClient.login({
+      email: email.trim() || null,
+      password: password || null,
     });
-    if (!res.ok) {
-      throw new Error("Correo o contraseña incorrectos. El acceso es exclusivo para equipo autorizado.");
-    }
-    const data = (await res.json()) as { access_token?: string };
-    if (!data.access_token) {
-      throw new Error("No se recibió token de acceso de Supabase.");
-    }
-    setApiAccessToken(data.access_token);
-    const profile = await apiClient.getMe();
+    setApiAccessToken(res.access_token);
     localStorage.setItem(
       SESSION_STORAGE_KEY,
-      JSON.stringify({ accessToken: data.access_token, user: profile }),
+      JSON.stringify({ accessToken: res.access_token, user: res.user }),
     );
-    setUser(profile);
-  }
-
-  async function loginDevRole(role: UserRole): Promise<void> {
-    const token = `dev-${role}`;
-    setApiAccessToken(token);
-    let profile: UserProfile;
-    try {
-      profile = await apiClient.getMe();
-    } catch {
-      profile = DEV_FALLBACKS[role];
-    }
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({ accessToken: token, user: profile }));
-    setUser(profile);
-  }
-
-  function logout(): void {
-    setApiAccessToken(null);
-    localStorage.removeItem(SESSION_STORAGE_KEY);
-    setUser(null);
-  }
+    setUser(res.user);
+  }, []);
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, isSupabaseConfigured, loginWithPassword, loginDevRole, logout }}
+      value={{ user, loading, authStatus, loginWithPassword, refreshUser, logout }}
     >
       {children}
     </AuthContext.Provider>

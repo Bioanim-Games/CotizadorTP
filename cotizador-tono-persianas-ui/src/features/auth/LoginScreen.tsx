@@ -1,13 +1,15 @@
-import { Lock, ShieldCheck } from "lucide-react";
+import { Info, Lock } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
 
 export function LoginScreen() {
-  const { isSupabaseConfigured, loginWithPassword, loginDevRole } = useAuth();
+  const { authStatus, loginWithPassword } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const requireCredentials = authStatus.auth_enforce_passwords;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -45,21 +47,29 @@ export function LoginScreen() {
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Correo electrónico</label>
+            <label className="block text-xs font-medium text-stone-700 mb-1">
+              Correo electrónico {!requireCredentials && <span className="text-stone-400">(opcional en Etapa 1)</span>}
+            </label>
             <input
               type="email"
-              required
+              required={requireCredentials}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="equipo@tonopersianas.mx"
+              placeholder={
+                requireCredentials
+                  ? "equipo@tonopersianas.mx"
+                  : "Deja vacío para entrar como Dueño o escribe un correo registrado"
+              }
               className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-stone-800"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-stone-700 mb-1">Contraseña</label>
+            <label className="block text-xs font-medium text-stone-700 mb-1">
+              Contraseña {!requireCredentials && <span className="text-stone-400">(se activará en Etapa 2)</span>}
+            </label>
             <input
               type="password"
-              required
+              required={requireCredentials}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -68,42 +78,21 @@ export function LoginScreen() {
           </div>
           <button
             type="submit"
-            disabled={submitting || !isSupabaseConfigured}
+            disabled={submitting}
             className="w-full rounded-lg bg-stone-900 text-white py-2.5 text-sm font-medium hover:bg-stone-800 disabled:opacity-50"
           >
             {submitting ? "Ingresando..." : "Iniciar sesión"}
           </button>
         </form>
 
-        {!isSupabaseConfigured && (
-          <div className="pt-3 border-t border-stone-200 space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
-              Modo local de desarrollo (Supabase Auth pendiente)
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              <button
-                type="button"
-                onClick={() => void loginDevRole("owner")}
-                className="rounded-lg border border-stone-300 bg-stone-50 py-2 text-xs font-semibold hover:bg-stone-100"
-              >
-                Dueño
-              </button>
-              <button
-                type="button"
-                onClick={() => void loginDevRole("admin")}
-                className="rounded-lg border border-stone-300 bg-stone-50 py-2 text-xs font-semibold hover:bg-stone-100"
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => void loginDevRole("operator")}
-                className="rounded-lg border border-stone-300 bg-stone-50 py-2 text-xs font-semibold hover:bg-stone-100"
-              >
-                Operador
-              </button>
-            </div>
+        {!requireCredentials && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900 flex items-start gap-2">
+            <Info className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+            <span>
+              <strong>Etapa 1 (Registro inicial):</strong> pulsa <strong>Iniciar sesión</strong> para entrar con el
+              Dueño desde la base de datos mientras registras tus usuarios. Las contraseñas estrictas se activarán en la
+              Etapa 2.
+            </span>
           </div>
         )}
       </div>

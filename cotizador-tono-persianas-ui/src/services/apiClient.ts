@@ -1,10 +1,12 @@
 import type {
+  AuthStatus,
   BomTemplate,
   BusinessSettings,
   ClientItem,
   CodeChangeLog,
   FinalProduct,
   ImportPreview,
+  LoginResponse,
   Material,
   PurchaseRecord,
   QuickQuoteResult,
@@ -34,6 +36,10 @@ export class ApiError extends Error {
 let activeToken: string | null = null;
 export function setApiAccessToken(token: string | null): void {
   activeToken = token;
+}
+
+export function getApiAccessToken(): string | null {
+  return activeToken;
 }
 
 function buildHeaders(extra?: Record<string, string>): HeadersInit {
@@ -133,6 +139,14 @@ export function buildQuotePayload(draft: QuoteDraftRecord) {
 }
 
 export const apiClient = {
+  getAuthStatus: () => requestJson<AuthStatus>("/api/v1/auth/status"),
+  login: (body: { email?: string | null; password?: string | null }) =>
+    requestJson<LoginResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  changeMyPassword: (body: { current_password?: string | null; new_password: string }) =>
+    requestJson<UserProfile>("/api/v1/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   getMe: () => requestJson<UserProfile>("/api/v1/auth/me"),
   listUsers: () => requestJson<UserProfile[]>("/api/v1/users"),
   getSettings: () => requestJson<BusinessSettings>("/api/v1/settings"),

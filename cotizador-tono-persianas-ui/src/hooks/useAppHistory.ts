@@ -8,6 +8,7 @@ const TAB_TO_PATH: Record<NavTab, string> = {
   rapido: "/rapido",
   inventario: "/inventario",
   ajustes: "/ajustes",
+  perfil: "/perfil",
   ayuda: "/ayuda",
 };
 

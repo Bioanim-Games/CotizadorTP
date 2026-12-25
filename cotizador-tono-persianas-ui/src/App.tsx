@@ -13,10 +13,12 @@ import { LoginScreen } from "@/features/auth/LoginScreen";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { DocsPage } from "@/features/docs/DocsPage";
 import { InventoryPage } from "@/features/inventory/InventoryPage";
+import { ProfilePage } from "@/features/profile/ProfilePage";
 import { QuickQuotePage, type QuickQuoteTransferPayload } from "@/features/quick-quote/QuickQuotePage";
 import { QuoterWorkspace } from "@/features/quoter/QuoterWorkspace";
 import { QuotesListPage } from "@/features/quotes/QuotesListPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
+import { VaultPage } from "@/features/vault/VaultPage";
 import { useAppHistory } from "@/hooks/useAppHistory";
 import { apiClient } from "@/services/apiClient";
 import { flushPendingPdfUploads, refreshCatalogBundle } from "@/services/syncService";
@@ -344,15 +346,44 @@ function AuthenticatedApp() {
           onRefresh={syncAll}
         />
       )}
+      {activeTab === "perfil" && <ProfilePage isOnline={isOnline} />}
       {activeTab === "ayuda" && <DocsPage suppliers={bundle?.suppliers ?? []} />}
     </AppShell>
   );
 }
 
+const VAULT_ROUTE = (import.meta.env.VITE_VAULT_ROUTE || "/acceso-maestro-tp").replace(/\/+$/, "");
+
+function isVaultPathname(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === VAULT_ROUTE;
+}
+
+function RootRouter() {
+  const [inVault, setInVault] = useState(() => isVaultPathname(window.location.pathname));
+
+  useEffect(() => {
+    const onPopState = () => setInVault(isVaultPathname(window.location.pathname));
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  if (inVault) {
+    return (
+      <VaultPage
+        onExitVault={() => {
+          window.history.replaceState(null, "", "/");
+          setInVault(false);
+        }}
+      />
+    );
+  }
+  return <AuthenticatedApp />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
-      <AuthenticatedApp />
+      <RootRouter />
     </AuthProvider>
   );
 }

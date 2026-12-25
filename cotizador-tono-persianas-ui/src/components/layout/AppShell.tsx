@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Settings,
   UploadCloud,
+  UserCog,
   Wifi,
   WifiOff,
 } from "lucide-react";
@@ -23,6 +24,7 @@ export type NavTab =
   | "rapido"
   | "inventario"
   | "ajustes"
+  | "perfil"
   | "ayuda";
 
 interface AppShellProps {
@@ -51,10 +53,11 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: ty
   { id: "rapido", label: "Modo Rápido", shortLabel: "Rápido", icon: Calculator },
   { id: "inventario", label: "Inventario", shortLabel: "Stock", icon: Boxes },
   { id: "ajustes", label: "Ajustes", shortLabel: "Ajustes", icon: Settings },
+  { id: "perfil", label: "Mi Perfil", shortLabel: "Perfil", icon: UserCog },
   { id: "ayuda", label: "Ayuda / Guía", shortLabel: "Ayuda", icon: BookOpen },
 ];
 
-const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== "ayuda");
+const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.id !== "ayuda" && item.id !== "perfil");
 
 export function AppShell({
   activeTab,
@@ -131,6 +134,20 @@ export function AppShell({
             {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{isOnline ? "En línea" : "Sin conexión"}</span>
             {syncing && <RefreshCw className="h-3 w-3 animate-spin" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onTabChange("perfil")}
+            title="Mi Perfil y Contraseña"
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+              activeTab === "perfil"
+                ? "bg-stone-900 text-white border-stone-900"
+                : "border-stone-300 bg-white hover:bg-stone-100 text-stone-700"
+            }`}
+          >
+            <UserCog className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Perfil</span>
           </button>
 
           <button

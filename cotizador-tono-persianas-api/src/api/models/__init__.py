@@ -14,6 +14,7 @@ from api.models.catalog import (
 )
 from api.models.core import BusinessSettings, Client, PaymentInstallmentPlan, UserProfile
 from api.models.imports import ImportAuditLog, ImportPreviewSession
+from api.models.security import PasswordResetToken, SecurityAuditLog, SystemSecurityConfig
 from api.models.quoter import (
     BomTemplate,
     BomTemplateItem,
@@ -39,6 +40,7 @@ __all__ = [
     "InventoryMovement",
     "Material",
     "MaterialRollWidth",
+    "PasswordResetToken",
     "PaymentInstallmentPlan",
     "PurchaseRecord",
     "Quote",
@@ -48,7 +50,9 @@ __all__ = [
     "QuotePdf",
     "QuoteServiceItem",
     "QuoteYearCounter",
+    "SecurityAuditLog",
     "Supplier",
+    "SystemSecurityConfig",
     "Tool",
     "ToolCustodyLog",
     "UserProfile",

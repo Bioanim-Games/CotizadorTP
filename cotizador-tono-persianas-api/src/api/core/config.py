@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     supabase_jwt_audience: str = "authenticated"
     auth_dev_mode: bool = True
+    auth_enforce_passwords: bool = False
+    app_jwt_secret: str = ""
+    vault_master_password: str = ""
+    jwt_access_token_minutes: int = 720
+    vault_session_minutes: int = 15
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
     pdf_storage_dir: str = "./storage/pdfs"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

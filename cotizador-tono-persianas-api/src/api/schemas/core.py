@@ -18,6 +18,10 @@ class UserProfileOut(BaseModel):
     role: UserRole
     operator_code: str = "OP"
     is_active: bool
+    has_password: bool = False
+    must_change_password: bool = False
+    totp_enabled: bool = False
+    last_login_at: datetime | None = None
 
 
 class InstallmentPlanOut(BaseModel):
