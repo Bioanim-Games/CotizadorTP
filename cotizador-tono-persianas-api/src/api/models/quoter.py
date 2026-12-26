@@ -24,6 +24,7 @@ from api.core.database import Base, JSONBVariant
 from api.models.core import UserProfile, utcnow
 from api.models.enums import (
     BomCalcRule,
+    CatalogKind,
     DiscountType,
     OverrideTargetType,
     PdfSourceType,
@@ -37,6 +38,11 @@ class BomTemplate(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    catalog_kind: Mapped[CatalogKind] = mapped_column(
+        SAEnum(CatalogKind, name="catalog_kind", native_enum=False),
+        nullable=False,
+        default=CatalogKind.PRODUCT,
+    )
     fabric_category_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("fabric_categories.id")
     )
@@ -171,8 +177,10 @@ class QuoteBlind(Base):
     room_label: Mapped[str | None] = mapped_column(Text)
     product_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("products.id"))
     product_code_snapshot: Mapped[str | None] = mapped_column(String(32))
-    material_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("materials.id"), nullable=False)
+    material_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("materials.id"), nullable=True)
     manual_material_override: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    include_fabric: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_courtesy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     internal_code_snapshot: Mapped[str] = mapped_column(String(32), nullable=False)
     fabric_name_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
     width_cm: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
@@ -254,6 +262,7 @@ class QuoteServiceItem(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("1"))
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    is_courtesy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     sort_order: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
 
     quote: Mapped["Quote"] = relationship(back_populates="service_items")

@@ -48,9 +48,9 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
       ...preview.blinds.map((b, i) => {
         const src = draft.blinds[i];
         const title = formatClientProductName(
-          b.product?.name ?? b.material?.name ?? "PERSIANA",
-          src.model || b.material?.model,
-          src.color_variant || b.material?.color_variant,
+          b.product?.name ?? b.material?.name ?? (b.isServiceItem ? "SERVICIO DE REPARACIÓN" : "PERSIANA"),
+          b.includeFabric ? src.model || b.material?.model : null,
+          b.includeFabric ? src.color_variant || b.material?.color_variant : null,
         );
         const lienzoWord = b.appliedLienzos === 1 ? "LIENZO" : "LIENZOS";
         const roomPart = src.room_label ? ` (${src.room_label})` : "";
@@ -62,6 +62,7 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
           unitPrice: b.unitNetPrice,
           lineTotal: b.lineTotalNet,
           pricePerM2: b.pricePerM2,
+          isCourtesy: b.isCourtesy,
         };
       }),
       ...draft.service_items.map((s) => ({
@@ -70,8 +71,9 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
         description: s.description,
         quantityDisplay: String(s.quantity),
         unitPrice: s.unit_price,
-        lineTotal: s.quantity * s.unit_price,
+        lineTotal: s.is_courtesy ? 0 : s.quantity * s.unit_price,
         pricePerM2: null,
+        isCourtesy: Boolean(s.is_courtesy),
       })),
     ];
     return paginateClientRows(rows);
@@ -159,8 +161,12 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
                     </td>
                     <td className="py-1 px-2">{r.description}</td>
                     <td className="py-1 px-2 text-center">{r.quantityDisplay}</td>
-                    <td className="py-1 px-2 text-right">$ &nbsp; {fmtInt(r.unitPrice)}</td>
-                    <td className="py-1 px-2 text-right">$ &nbsp; {fmtInt(r.lineTotal)}</td>
+                    <td className="py-1 px-2 text-right">
+                      {r.isCourtesy ? "-" : `$ \u00A0 ${fmtInt(r.unitPrice)}`}
+                    </td>
+                    <td className="py-1 px-2 text-right">
+                      {r.isCourtesy ? "-" : `$ \u00A0 ${fmtInt(r.lineTotal)}`}
+                    </td>
                     <td className="py-1 px-2 text-right">
                       {r.pricePerM2 !== null ? `$ \u00A0 ${fmtInt(r.pricePerM2)}` : ""}
                     </td>

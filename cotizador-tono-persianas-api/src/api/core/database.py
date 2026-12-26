@@ -190,6 +190,7 @@ def install_sqlite_triggers_and_views(target_engine: Engine) -> None:
     if not str(target_engine.url).startswith("sqlite"):
         return
 
+    from api.core.sqlite_migrations import apply_sqlite_repairs_and_courtesy_migration
     from api.services.insumo_code_service import migrate_legacy_insumo_codes_sql
 
     with target_engine.begin() as conn:
@@ -225,6 +226,7 @@ def install_sqlite_triggers_and_views(target_engine: Engine) -> None:
         )
         _rebuild_sqlite_quote_bom_items_if_needed(conn)
         _rebuild_sqlite_purchase_records_if_needed(conn)
+        apply_sqlite_repairs_and_courtesy_migration(conn)
         migrate_legacy_insumo_codes_sql(conn)
 
     statements = [

@@ -173,6 +173,7 @@ def _build_pdf_rows(quote: Any) -> list[dict[str, Any]]:
                 "unit_price": float(b.unit_net_price),
                 "line_total": float(b.line_total_net),
                 "price_per_m2": float(b.price_per_m2),
+                "is_courtesy": bool(b.is_courtesy),
             }
         )
     for s in quote.service_items:
@@ -185,6 +186,7 @@ def _build_pdf_rows(quote: Any) -> list[dict[str, Any]]:
                 "unit_price": float(s.unit_price),
                 "line_total": float(s.line_total),
                 "price_per_m2": None,
+                "is_courtesy": bool(s.is_courtesy),
             }
         )
     return rows

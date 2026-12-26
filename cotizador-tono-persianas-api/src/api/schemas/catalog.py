@@ -7,6 +7,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.models.enums import (
+    CatalogKind,
     MaterialType,
     PurchaseItemKind,
     StockMovementType,
@@ -35,6 +36,7 @@ class FinalProductCreate(BaseModel):
     product_code: str = Field(..., min_length=1, max_length=32)
     name: str = Field(..., min_length=1)
     product_type: str = Field(..., min_length=1)
+    catalog_kind: CatalogKind = CatalogKind.PRODUCT
     fabric_category_id: uuid.UUID | None = None
     default_bom_template_id: uuid.UUID | None = None
     is_rotatable: bool = False
@@ -45,6 +47,7 @@ class FinalProductUpdate(BaseModel):
     product_code: str | None = Field(default=None, min_length=1, max_length=32)
     name: str | None = Field(default=None, min_length=1)
     product_type: str | None = Field(default=None, min_length=1)
+    catalog_kind: CatalogKind | None = None
     fabric_category_id: uuid.UUID | None = None
     default_bom_template_id: uuid.UUID | None = None
     is_rotatable: bool | None = None
@@ -59,6 +62,7 @@ class FinalProductOut(BaseModel):
     product_code: str
     name: str
     product_type: str
+    catalog_kind: CatalogKind = CatalogKind.PRODUCT
     fabric_category_id: uuid.UUID | None
     default_bom_template_id: uuid.UUID | None
     is_rotatable: bool

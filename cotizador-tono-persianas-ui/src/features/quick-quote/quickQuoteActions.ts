@@ -3,10 +3,26 @@ import type { QuickQuoteTransferPayload } from "@/domain/quickQuoteTransfer";
 import { apiClient } from "@/services/apiClient";
 import type {
   BomOverrideInput,
+  Material,
   QuickQuoteResult,
   QuickQuoteVariant,
   SyncBundle,
 } from "@/types/domain";
+
+export function listAvailableQuickQuoteModels(
+  materials: Material[],
+  activeProductId: string | null,
+  activeCategoryId: string | null,
+): string[] {
+  const modelSet = new Set<string>();
+  for (const m of materials) {
+    if (m.material_type !== "FABRIC" && m.material_type !== "REPAIR") continue;
+    if (activeProductId && m.product_id !== activeProductId) continue;
+    if (!activeProductId && activeCategoryId && m.fabric_category_id !== activeCategoryId) continue;
+    modelSet.add((m.model || m.name || "ESTÁNDAR").trim());
+  }
+  return Array.from(modelSet).sort((a, b) => a.localeCompare(b));
+}
 
 export function parseQuickQuoteSelection(sel: string): {
   productId: string | null;

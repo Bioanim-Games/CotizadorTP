@@ -17,6 +17,11 @@ class MaterialType(StrEnum):
     REPAIR = "REPAIR"
 
 
+class CatalogKind(StrEnum):
+    PRODUCT = "PRODUCT"
+    SERVICE = "SERVICE"
+
+
 class StockMovementType(StrEnum):
     IN = "IN"
     OUT = "OUT"

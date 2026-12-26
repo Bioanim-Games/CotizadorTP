@@ -68,7 +68,10 @@ def classify_product_code(materials: list[Material], total_blinds: int, services
         else:
             families.add("PR")
 
-    type_code = next(iter(families)) if len(families) == 1 else "MX"
+    if not families:
+        type_code = "RP"
+    else:
+        type_code = next(iter(families)) if len(families) == 1 else "MX"
     return f"{total_blinds}{type_code}"
 
 

@@ -96,7 +96,7 @@ function classifyProductToken(
       families.add("PR");
     }
   }
-  const fam = families.size === 1 ? Array.from(families)[0] : "MX";
+  const fam = families.size === 0 ? "RP" : families.size === 1 ? Array.from(families)[0] : "MX";
   return `${totalBlinds}${fam}`;
 }
 
@@ -108,9 +108,11 @@ export function buildOfflineMeaningfulFolio(
 ): { folioBase: string; folioDisplay: string } {
   const yy = String(date.getFullYear() % 100).padStart(2, "0");
   const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const folioBlindsCount =
+    preview.totalBlindsCount || draft.blinds.reduce((s, b) => s + b.quantity, 0);
   const prodToken = classifyProductToken(
     preview.blinds.map((b) => b.material),
-    preview.totalBlindsCount,
+    folioBlindsCount,
     draft.service_items.length,
   );
   const clientToken = `${buildClientSlug(draft.client_name_snapshot)}${buildObfuscatedPhoneTag(
@@ -208,7 +210,9 @@ export function getIncompleteStepForDraft(
 ): 1 | 2 | 3 | 4 {
   if (draft.status !== "BORRADOR") return 4;
   if ((draft.blinds ?? []).length === 0 && (draft.service_items ?? []).length === 0) return 1;
-  if (preview.blinds.some((b) => b.validationErrors.length > 0 || !b.material)) return 1;
+  if (preview.blinds.some((b) => b.validationErrors.length > 0 || (b.includeFabric && !b.material))) {
+    return 1;
+  }
   const cname = (draft.client_name_snapshot ?? "").trim();
   if (!cname || cname.toLowerCase() === "cliente sin nombre") return 2;
   return 4;
@@ -219,8 +223,14 @@ export function serverQuoteToDraft(
   bundle: SyncBundle | null,
 ): QuoteDraftRecord {
   const materials = bundle?.materials ?? [];
+  const products = bundle?.products ?? [];
   const blinds: DraftBlind[] = (sq.blinds ?? []).map((b) => {
-    const mat = materials.find((m) => m.id === b.material_id);
+    const mat = b.material_id ? materials.find((m) => m.id === b.material_id) : undefined;
+    const prodId = b.product_id ?? mat?.product_id ?? "";
+    const prod = prodId ? products.find((p) => p.id === prodId) : undefined;
+    const includeFabric = b.include_fabric !== false && Boolean(b.material_id);
+    const isServiceItem =
+      prod?.catalog_kind === "SERVICE" || mat?.material_type === "REPAIR" || !includeFabric;
     const blindBoms = (sq.bom_items ?? []).filter((bi) => bi.quote_blind_id === b.id);
     const hasManualBom = blindBoms.some(
       (bi) => bi.is_manual_edit || bi.is_custom_item || bi.manual_unit_price != null,
@@ -228,11 +238,15 @@ export function serverQuoteToDraft(
     return {
       localBlindId: b.id,
       room_label: b.room_label ?? "",
-      product_id: b.product_id ?? mat?.product_id ?? "",
+      product_id: prodId,
       model: mat?.model ?? "",
       color_variant: mat?.color_variant ?? "",
-      material_id: b.material_id,
+      material_id: b.material_id ?? "",
       manual_material_override: Boolean(b.manual_material_override),
+      include_fabric: includeFabric,
+      is_courtesy: Boolean(b.is_courtesy),
+      courtesy_reason: "",
+      is_service_item: isServiceItem,
       width_cm: Number(b.width_cm),
       height_cm: Number(b.height_cm),
       clearance_top_cm: Number(b.clearance_top_cm),
@@ -301,6 +315,7 @@ export function serverQuoteToDraft(
       description: s.description,
       quantity: Number(s.quantity),
       unit_price: Number(s.unit_price),
+      is_courtesy: Boolean(s.is_courtesy),
     })),
     visitServiceDismissed: (sq.service_items ?? []).length === 0 && blinds.length > 0,
     updatedAt: sq.updated_at || sq.created_at,

@@ -183,6 +183,7 @@ def create_bom_template(db: Session, payload: BomTemplateCreate, user: UserProfi
     tpl = BomTemplate(
         code=code,
         name=payload.name.strip(),
+        catalog_kind=payload.catalog_kind,
         fabric_category_id=payload.fabric_category_id,
         is_master=payload.is_master,
         parent_template_id=payload.parent_template_id,
@@ -212,6 +213,8 @@ def update_bom_template(db: Session, template_id: uuid.UUID, payload: BomTemplat
         raise AppError("TEMPLATE_NOT_FOUND", "La plantilla de insumos no fue encontrada.", status_code=404)
     if payload.name is not None:
         tpl.name = payload.name.strip()
+    if payload.catalog_kind is not None:
+        tpl.catalog_kind = payload.catalog_kind
     if payload.is_active is not None:
         tpl.is_active = payload.is_active
     if payload.items is not None:

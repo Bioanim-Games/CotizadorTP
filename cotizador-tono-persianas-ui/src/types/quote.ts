@@ -26,6 +26,10 @@ export interface DraftBlind {
   color_variant: string;
   material_id: string;
   manual_material_override?: boolean;
+  include_fabric?: boolean;
+  is_courtesy?: boolean;
+  courtesy_reason?: string;
+  is_service_item?: boolean;
   width_cm: number;
   height_cm: number;
   clearance_top_cm: number;
@@ -48,6 +52,7 @@ export interface DraftServiceItem {
   description: string;
   quantity: number;
   unit_price: number;
+  is_courtesy?: boolean;
 }
 
 export interface QuoteDraftRecord {
@@ -92,8 +97,10 @@ export interface ServerQuoteBlind {
   room_label: string | null;
   product_id: string | null;
   product_code_snapshot: string | null;
-  material_id: string;
+  material_id: string | null;
   manual_material_override?: boolean;
+  include_fabric?: boolean;
+  is_courtesy?: boolean;
   internal_code_snapshot: string;
   fabric_name_snapshot: string;
   width_cm: string;
@@ -173,6 +180,7 @@ export interface ServerQuoteRecord {
     description: string;
     quantity: string;
     unit_price: string;
+    is_courtesy?: boolean;
   }>;
 }
 

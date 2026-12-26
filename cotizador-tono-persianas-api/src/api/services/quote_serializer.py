@@ -60,8 +60,10 @@ def serialize_quote(q: Quote) -> dict:
                 "room_label": b.room_label,
                 "product_id": str(b.product_id) if b.product_id else None,
                 "product_code_snapshot": b.product_code_snapshot or b.internal_code_snapshot,
-                "material_id": str(b.material_id),
+                "material_id": str(b.material_id) if b.material_id else None,
                 "manual_material_override": bool(b.manual_material_override),
+                "include_fabric": bool(b.include_fabric),
+                "is_courtesy": bool(b.is_courtesy),
                 "internal_code_snapshot": b.internal_code_snapshot,
                 "fabric_name_snapshot": b.fabric_name_snapshot,
                 "width_cm": str(b.width_cm),
@@ -121,6 +123,7 @@ def serialize_quote(q: Quote) -> dict:
                 "quantity": str(s.quantity),
                 "unit_price": str(s.unit_price),
                 "line_total": str(s.line_total),
+                "is_courtesy": bool(s.is_courtesy),
             }
             for s in q.service_items
         ],

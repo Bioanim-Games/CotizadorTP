@@ -1,4 +1,4 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2, Wrench } from "lucide-react";
 import { CodeRenameHint } from "@/components/ui/CodeRenameHint";
 import type { BomTemplate, CodeChangeLog, FinalProduct } from "@/types/domain";
 
@@ -7,8 +7,40 @@ interface FinalProductsTableSectionProps {
   templates: BomTemplate[];
   codeHistory: CodeChangeLog[];
   isOnline: boolean;
+  emptyMessage?: string;
   onEdit: (product: FinalProduct) => void;
   onDelete: (product: FinalProduct) => void;
+}
+
+export function FinalProductsCatalogSections(
+  props: Omit<FinalProductsTableSectionProps, "emptyMessage">,
+) {
+  const realProducts = props.products.filter((p) => (p.catalog_kind ?? "PRODUCT") !== "SERVICE");
+  const repairServices = props.products.filter((p) => p.catalog_kind === "SERVICE");
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500">
+          Productos Finales ({realProducts.length})
+        </h4>
+        <FinalProductsTableSection
+          {...props}
+          products={realProducts}
+          emptyMessage="No hay productos finales registrados."
+        />
+      </div>
+      <div className="space-y-1.5 pt-3 border-t border-stone-200">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
+          <Wrench className="h-3.5 w-3.5" /> Servicios de Reparación ({repairServices.length})
+        </h4>
+        <FinalProductsTableSection
+          {...props}
+          products={repairServices}
+          emptyMessage="No hay servicios de reparación registrados."
+        />
+      </div>
+    </div>
+  );
 }
 
 export function FinalProductsTableSection({
@@ -16,9 +48,13 @@ export function FinalProductsTableSection({
   templates,
   codeHistory,
   isOnline,
+  emptyMessage = "No hay registros.",
   onEdit,
   onDelete,
 }: FinalProductsTableSectionProps) {
+  if (products.length === 0) {
+    return <p className="text-xs text-stone-400 py-2">{emptyMessage}</p>;
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-xs">

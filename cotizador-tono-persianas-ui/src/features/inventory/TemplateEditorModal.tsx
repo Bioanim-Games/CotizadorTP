@@ -2,7 +2,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
 import { apiClient } from "@/services/apiClient";
-import type { BomCalcRule, BomTemplate, FabricCategory, Material } from "@/types/domain";
+import type { BomCalcRule, BomTemplate, CatalogKind, FabricCategory, Material } from "@/types/domain";
 
 interface TemplateEditorModalProps {
   open: boolean;
@@ -37,6 +37,7 @@ export function TemplateEditorModal({
 }: TemplateEditorModalProps) {
   const [code, setCode] = useState(editing?.code ?? "TMP-");
   const [name, setName] = useState(editing?.name ?? "");
+  const [catalogKind, setCatalogKind] = useState<CatalogKind>(editing?.catalog_kind ?? "PRODUCT");
   const [categoryId, setCategoryId] = useState(editing?.fabric_category_id ?? "");
   const [isMaster, setIsMaster] = useState(editing?.is_master ?? true);
   const [items, setItems] = useState<EditableItem[]>(() =>
@@ -81,6 +82,7 @@ export function TemplateEditorModal({
       if (editing) {
         await apiClient.updateBomTemplate(editing.id, {
           name: name.trim(),
+          catalog_kind: catalogKind,
           items: payloadItems,
         });
         await onSaved(`Plantilla ${editing.code} actualizada.`);
@@ -88,6 +90,7 @@ export function TemplateEditorModal({
         const created = await apiClient.createBomTemplate({
           code: code.trim().toUpperCase(),
           name: name.trim(),
+          catalog_kind: catalogKind,
           fabric_category_id: categoryId || null,
           is_master: isMaster,
           items: payloadItems,
@@ -123,7 +126,18 @@ export function TemplateEditorModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <div>
+            <label className="block text-xs font-medium text-stone-700 mb-1">Tipo</label>
+            <select
+              value={catalogKind}
+              onChange={(e) => setCatalogKind(e.target.value as CatalogKind)}
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+            >
+              <option value="PRODUCT">Producto final</option>
+              <option value="SERVICE">Servicio / Reparación</option>
+            </select>
+          </div>
           <div>
             <label className="block text-xs font-medium text-stone-700 mb-1">Código</label>
             <input
@@ -131,7 +145,7 @@ export function TemplateEditorModal({
               disabled={Boolean(editing)}
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="TMP-SHEER-1L"
+              placeholder={catalogKind === "SERVICE" ? "TMP-REP-CLUTCH" : "TMP-SHEER-1L"}
               className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs font-mono disabled:bg-stone-100"
             />
           </div>
@@ -141,7 +155,7 @@ export function TemplateEditorModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Ej. Persiana Sheer Estándar"
+              placeholder={catalogKind === "SERVICE" ? "Ej. Reparación cambio de clutch" : "Ej. Persiana Sheer Estándar"}
               className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
             />
           </div>

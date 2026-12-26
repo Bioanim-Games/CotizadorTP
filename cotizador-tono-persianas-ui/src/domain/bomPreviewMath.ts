@@ -25,6 +25,7 @@ export interface ClientQuoteRow {
   unitPrice: number;
   lineTotal: number;
   pricePerM2: number | null;
+  isCourtesy?: boolean;
 }
 
 export interface PaginatedClientPage {

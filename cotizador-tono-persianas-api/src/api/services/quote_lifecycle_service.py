@@ -39,7 +39,7 @@ def assign_yearly_sequence_if_missing(db: Session, quote: Quote, user: UserProfi
         return quote.folio_display
 
     if not quote.is_folio_finalized:
-        mat_ids = [b.material_id for b in quote.blinds]
+        mat_ids = [b.material_id for b in quote.blinds if b.material_id is not None]
         mats = list(db.scalars(select(Material).where(Material.id.in_(mat_ids))).all()) if mat_ids else []
         actor = user or db.get(UserProfile, quote.owner_user_id) or db.get(UserProfile, quote.created_by)
         assert actor is not None
@@ -47,7 +47,7 @@ def assign_yearly_sequence_if_missing(db: Session, quote: Quote, user: UserProfi
             client_name=quote.client_name_snapshot,
             client_phone=quote.client_phone_snapshot,
             materials=mats,
-            total_blinds=quote.total_blinds_count,
+            total_blinds=quote.total_blinds_count or sum(b.quantity for b in quote.blinds),
             services_count=len(quote.service_items),
             user=actor,
             now=quote.created_at,
@@ -331,6 +331,8 @@ def clone_quote(db: Session, quote_id: uuid.UUID, user: UserProfile) -> Quote:
                 product_id=b.product_id,
                 material_id=b.material_id,
                 manual_material_override=bool(b.manual_material_override),
+                include_fabric=bool(b.include_fabric),
+                is_courtesy=bool(b.is_courtesy),
                 width_cm=b.width_cm,
                 height_cm=b.height_cm,
                 clearance_top_cm=b.clearance_top_cm,
@@ -353,6 +355,7 @@ def clone_quote(db: Session, quote_id: uuid.UUID, user: UserProfile) -> Quote:
             description=s.description,
             quantity=s.quantity,
             unit_price=s.unit_price,
+            is_courtesy=bool(s.is_courtesy),
         )
         for s in source.service_items
     ]

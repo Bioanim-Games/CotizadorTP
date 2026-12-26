@@ -1,11 +1,9 @@
-import { Layers, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
-import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
 import { isAdminOrOwner } from "@/domain/folioUtils";
 import type { PreviewBlindResult } from "@/domain/quoteMath";
 import { FinalAdjustmentsAccordion } from "@/features/quoter/FinalAdjustmentsAccordion";
-import { InsumoLineRow } from "@/features/quoter/InsumoLineRow";
+import { Step3BlindBomCard } from "@/features/quoter/Step3BlindBomCard";
 import { apiClient } from "@/services/apiClient";
 import type {
   BomOverrideInput,
@@ -48,9 +46,6 @@ export function Step3InsumosAndAdjustments({
   const [msg, setMsg] = useState<string | null>(null);
 
   const taxRate = draft.tax_rate > 0 ? draft.tax_rate : 0.16;
-  const taxFactor = 1 + taxRate;
-  const taxPct = Math.round(taxRate * 100);
-
   const clearFocusLine = useCallback(() => setFocusLineId(null), []);
 
   const hwOptions = useMemo(
@@ -65,10 +60,22 @@ export function Step3InsumosAndAdjustments({
     [hardwareMaterials],
   );
 
-  const tplOptions = useMemo(
+  const productTplOptions = useMemo(
     () => [
       { value: "", label: "Predeterminado del producto final" },
-      ...templates.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
+      ...templates
+        .filter((t) => (t.catalog_kind ?? "PRODUCT") !== "SERVICE")
+        .map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
+    ],
+    [templates],
+  );
+
+  const serviceTplOptions = useMemo(
+    () => [
+      { value: "", label: "Predeterminada del servicio" },
+      ...templates
+        .filter((t) => t.catalog_kind === "SERVICE")
+        .map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
     ],
     [templates],
   );
@@ -96,10 +103,12 @@ export function Step3InsumosAndAdjustments({
 
   async function handleSaveVariant(idx: number) {
     const lines = ensureManualLines(idx).filter((l) => Boolean(l.material_id));
+    const isService = Boolean(previews[idx]?.isServiceItem || draft.blinds[idx]?.is_service_item);
     try {
       const created = await apiClient.createBomTemplate({
         code: customCode,
         name: customName,
+        catalog_kind: isService ? "SERVICE" : "PRODUCT",
         is_master: false,
         parent_template_id: draft.blinds[idx].bom_template_id,
         items: lines.map((l, i) => ({
@@ -141,7 +150,9 @@ export function Step3InsumosAndAdjustments({
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-1.5">
-        <h3 className="text-sm font-semibold text-stone-900">Lista de Insumos por Persiana</h3>
+        <h3 className="text-sm font-semibold text-stone-900">
+          Lista de Insumos por Persiana / Reparación
+        </h3>
         <FieldHelpButton helpKey="lista_insumos" />
       </div>
 
@@ -153,193 +164,42 @@ export function Step3InsumosAndAdjustments({
 
       {draft.blinds.length === 0 && (
         <div className="rounded-xl border border-dashed border-stone-300 bg-white p-5 text-center text-xs text-stone-500">
-          Agrega al menos una persiana en <strong>1. Medidas y Tela</strong> para ver su lista de insumos.
+          Agrega al menos una persiana o reparación en <strong>1. Medidas y Tela</strong> para ver su lista de insumos.
         </div>
       )}
 
       {draft.blinds.map((b, idx) => {
-        const prev = previews[idx];
-        const fabricNet = prev?.fabricCost ?? 0;
-        const hwNet = prev?.hardwareCost ?? 0;
-        const clientNet = prev?.unitNetPrice ?? 0;
-
+        const isService = Boolean(previews[idx]?.isServiceItem || b.is_service_item);
         return (
-          <div key={b.localBlindId} className="rounded-xl border border-stone-200 bg-white p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-semibold flex items-center gap-1.5">
-                <Layers className="h-4 w-4" />
-                <span>
-                  Persiana #{idx + 1} · {prev?.productCodeSnapshot ?? "---"} ({b.room_label || "Sin ubicación"})
-                </span>
-              </div>
-              {!readOnly && (
-                <div className="w-full sm:w-72">
-                  <SearchableCombobox
-                    value={b.bom_template_id ?? ""}
-                    options={tplOptions}
-                    onChange={(val) =>
-                      onChange({
-                        blinds: draft.blinds.map((x, i) =>
-                          i === idx ? { ...x, bom_template_id: val || null, bom_items_override: null } : x,
-                        ),
-                      })
-                    }
-                    placeholder="Paquete de insumos (opcional)"
-                    inputClassName="text-xs py-1.5"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Summary Strip showing BOTH Net (sin IVA) and Con IVA */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs bg-stone-50 rounded-lg p-2.5 border border-stone-200/80">
-              <div className="tabular-nums">
-                <div className="text-[11px] text-stone-500">Costo tela</div>
-                <div>
-                  <strong className="text-stone-900">${fabricNet.toFixed(2)}</strong>{" "}
-                  <span className="text-stone-500">neto</span> ·{" "}
-                  <strong className="text-emerald-800">${(fabricNet * taxFactor).toFixed(2)}</strong>{" "}
-                  <span className="text-emerald-700">c/IVA</span>
-                </div>
-              </div>
-              <div className="tabular-nums">
-                <div className="text-[11px] text-stone-500">Costo insumos</div>
-                <div>
-                  <strong className="text-stone-900">${hwNet.toFixed(2)}</strong>{" "}
-                  <span className="text-stone-500">neto</span> ·{" "}
-                  <strong className="text-emerald-800">${(hwNet * taxFactor).toFixed(2)}</strong>{" "}
-                  <span className="text-emerald-700">c/IVA</span>
-                </div>
-              </div>
-              <div className="tabular-nums">
-                <div className="text-[11px] text-stone-500">
-                  Precio cliente ({draft.markup_multiplier}×)
-                </div>
-                <div>
-                  <strong className="text-stone-900">${clientNet.toFixed(2)}</strong>{" "}
-                  <span className="text-stone-500">neto</span> ·{" "}
-                  <strong className="text-emerald-800">${(clientNet * taxFactor).toFixed(2)}</strong>{" "}
-                  <span className="text-emerald-700">c/IVA ({taxPct}%)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Table Header for instant column traceability (with Net & Con IVA) */}
-            <div className="rounded-lg border border-stone-200 overflow-visible">
-              <div className="hidden sm:grid grid-cols-12 gap-1.5 px-2 py-1.5 bg-stone-100 border-b border-stone-200 text-[11px] font-semibold text-stone-700">
-                <div className="col-span-4">Insumo (catálogo o escribe y Enter)</div>
-                <div className="col-span-1 text-right">Cant.</div>
-                <div className="col-span-1 text-center">Unid.</div>
-                <div className="col-span-2 flex items-center justify-end gap-1">
-                  <span>Unit. neto</span>
-                  <FieldHelpButton helpKey="insumo_precio_manual" />
-                </div>
-                <div className="col-span-2 text-right">Neto</div>
-                <div className="col-span-1 text-right text-emerald-800">c/IVA</div>
-                <div className="col-span-1 text-center" />
-              </div>
-
-              {(prev?.bomLines ?? []).length === 0 ? (
-                <div className="p-4 text-center text-xs text-stone-400">
-                  Sin insumos en esta persiana. Haz clic en <strong>+ Agregar insumo</strong> para añadir uno.
-                </div>
-              ) : (
-                (prev?.bomLines ?? []).map((line, lIdx) => (
-                  <InsumoLineRow
-                    key={line.localLineId}
-                    line={line}
-                    hwOptions={hwOptions}
-                    taxRate={taxRate}
-                    codeHistory={codeHistory}
-                    readOnly={readOnly}
-                    autoFocusOnMount={focusLineId === line.localLineId}
-                    onFocused={clearFocusLine}
-                    onSelectMaterial={(matId, customName) => {
-                      const lines = ensureManualLines(idx);
-                      if (matId) {
-                        lines[lIdx] = {
-                          ...lines[lIdx],
-                          material_id: matId,
-                          custom_name: undefined,
-                          custom_unit: undefined,
-                          manual_unit_price: null,
-                          is_manual_edit: true,
-                          is_blank_row: false,
-                        };
-                      } else {
-                        lines[lIdx] = {
-                          ...lines[lIdx],
-                          material_id: null,
-                          custom_name: customName || "Insumo personalizado",
-                          custom_unit: lines[lIdx].custom_unit || "pza",
-                          manual_unit_price: lines[lIdx].manual_unit_price ?? 0,
-                          is_manual_edit: true,
-                          is_blank_row: false,
-                        };
-                      }
-                      updateInsumosLines(idx, lines);
-                    }}
-                    onChangeQuantity={(qty) => {
-                      const lines = ensureManualLines(idx);
-                      lines[lIdx] = { ...lines[lIdx], quantity: qty, is_manual_edit: true };
-                      updateInsumosLines(idx, lines);
-                    }}
-                    onChangeCustomUnit={(unit) => {
-                      const lines = ensureManualLines(idx);
-                      lines[lIdx] = { ...lines[lIdx], custom_unit: unit, is_manual_edit: true };
-                      updateInsumosLines(idx, lines);
-                    }}
-                    onChangeManualUnitPrice={(price) => {
-                      const lines = ensureManualLines(idx);
-                      lines[lIdx] = { ...lines[lIdx], manual_unit_price: price, is_manual_edit: true };
-                      updateInsumosLines(idx, lines);
-                    }}
-                    onRemove={() => {
-                      const lines = ensureManualLines(idx).filter((_, i) => i !== lIdx);
-                      updateInsumosLines(idx, lines);
-                    }}
-                  />
-                ))
-              )}
-            </div>
-
-            {!readOnly && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const lines = ensureManualLines(idx);
-                    const newId = crypto.randomUUID();
-                    lines.push({
-                      localLineId: newId,
-                      material_id: null,
-                      custom_name: "",
-                      custom_unit: "pza",
-                      quantity: 1,
-                      manual_unit_price: null,
-                      is_manual_edit: true,
-                      is_blank_row: true,
-                    });
-                    updateInsumosLines(idx, lines);
-                    setFocusLineId(newId);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 hover:bg-stone-100"
-                >
-                  <Plus className="h-3.5 w-3.5" /> Agregar insumo
-                </button>
-
-                {prev?.bomDiverged && isOnline && (
-                  <button
-                    type="button"
-                    onClick={() => setPromptBlindIdx(idx)}
-                    className="rounded-lg bg-amber-100 text-amber-900 border border-amber-300 px-3 py-1.5 text-xs font-semibold"
-                  >
-                    Guardar cambios en plantilla...
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+          <Step3BlindBomCard
+            key={b.localBlindId}
+            blind={b}
+            index={idx}
+            preview={previews[idx]}
+            markupMultiplier={draft.markup_multiplier}
+            taxRate={taxRate}
+            hwOptions={hwOptions}
+            tplOptions={isService ? serviceTplOptions : productTplOptions}
+            codeHistory={codeHistory}
+            isOnline={isOnline}
+            readOnly={readOnly}
+            focusLineId={focusLineId}
+            onClearFocus={clearFocusLine}
+            onSetFocusLineId={setFocusLineId}
+            onChangeTemplate={(tplId) =>
+              onChange({
+                blinds: draft.blinds.map((x, i) =>
+                  i === idx ? { ...x, bom_template_id: tplId, bom_items_override: null } : x,
+                ),
+              })
+            }
+            onUpdateLines={(lines) => updateInsumosLines(idx, lines)}
+            onOpenSavePrompt={() => {
+              setCustomCode(isService ? "TMP-REP-PERSONALIZADA" : "TMP-SHEER-PERSONALIZADA");
+              setPromptBlindIdx(idx);
+            }}
+            ensureManualLines={() => ensureManualLines(idx)}
+          />
         );
       })}
 

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from api.core.database import Base
 from api.models.core import utcnow
 from api.models.enums import (
+    CatalogKind,
     MaterialType,
     PurchaseItemKind,
     StockMovementType,
@@ -48,6 +49,11 @@ class FinalProduct(Base):
     product_code: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     product_type: Mapped[str] = mapped_column(Text, nullable=False)
+    catalog_kind: Mapped[CatalogKind] = mapped_column(
+        SAEnum(CatalogKind, name="catalog_kind", native_enum=False),
+        nullable=False,
+        default=CatalogKind.PRODUCT,
+    )
     fabric_category_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("fabric_categories.id"))
     default_bom_template_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("bom_templates.id"))
     is_rotatable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

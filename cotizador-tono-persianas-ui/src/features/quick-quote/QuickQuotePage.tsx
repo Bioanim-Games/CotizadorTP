@@ -5,6 +5,7 @@ import type { QuickQuoteTransferPayload } from "@/domain/quickQuoteTransfer";
 import {
   buildTransferPayloadFromVariants,
   executeQuickQuoteEstimate,
+  listAvailableQuickQuoteModels,
   mergeUpdatedVariantIntoResult,
   parseQuickQuoteSelection,
   type EstimateSnapshotMeta,
@@ -14,6 +15,7 @@ import { QuickQuoteForm } from "@/features/quick-quote/QuickQuoteForm";
 import { QuickQuoteVariantsTable } from "@/features/quick-quote/QuickQuoteVariantsTable";
 import type {
   BomOverrideInput,
+  CatalogKind,
   QuickQuoteResult,
   QuickQuoteVariant,
   SyncBundle,
@@ -26,10 +28,22 @@ interface QuickQuotePageProps {
 }
 
 export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuotePageProps) {
-  const products = useMemo(() => (bundle?.products ?? []).filter((p) => p.is_active), [bundle]);
+  const [catalogMode, setCatalogMode] = useState<CatalogKind>("PRODUCT");
+  const allActiveProducts = useMemo(() => (bundle?.products ?? []).filter((p) => p.is_active), [bundle]);
+  const hasRepairServices = useMemo(
+    () => allActiveProducts.some((p) => p.catalog_kind === "SERVICE"),
+    [allActiveProducts],
+  );
+  const products = useMemo(
+    () => allActiveProducts.filter((p) => (p.catalog_kind ?? "PRODUCT") === catalogMode),
+    [allActiveProducts, catalogMode],
+  );
   const categories = useMemo(() => (bundle?.categories ?? []).filter((c) => c.is_active), [bundle]);
   const materials = useMemo(() => (bundle?.materials ?? []).filter((m) => m.is_active), [bundle]);
-  const templates = useMemo(() => bundle?.bom_templates ?? [], [bundle]);
+  const templates = useMemo(
+    () => (bundle?.bom_templates ?? []).filter((t) => (t.catalog_kind ?? "PRODUCT") === catalogMode),
+    [bundle, catalogMode],
+  );
   const hardwareMaterials = useMemo(
     () => materials.filter((m) => m.material_type === "HARDWARE" || m.material_type === "CONSUMABLE"),
     [materials],
@@ -37,7 +51,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
 
   const defaultSelection = products[0]
     ? `prod:${products[0].id}`
-    : categories[0]
+    : catalogMode === "PRODUCT" && categories[0]
       ? `cat:${categories[0].id}`
       : "";
 
@@ -75,32 +89,18 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     [activeCategoryId, categories],
   );
 
-  const availableModels = useMemo(() => {
-    const modelSet = new Set<string>();
-    for (const m of materials) {
-      if (m.material_type !== "FABRIC" && m.material_type !== "REPAIR") continue;
-      if (activeProductId && m.product_id !== activeProductId) continue;
-      if (!activeProductId && activeCategoryId && m.fabric_category_id !== activeCategoryId) continue;
-      modelSet.add((m.model || m.name || "ESTÁNDAR").trim());
-    }
-    return Array.from(modelSet).sort((a, b) => a.localeCompare(b));
-  }, [materials, activeProductId, activeCategoryId]);
+  const availableModels = useMemo(
+    () => listAvailableQuickQuoteModels(materials, activeProductId, activeCategoryId),
+    [materials, activeProductId, activeCategoryId],
+  );
 
   const previewBomLines = useMemo(
     () =>
       buildQuickQuotePreviewBom({
         widthCm: Math.max(10, Number(widthCm) || 200),
         heightCm: Math.max(10, Number(heightCm) || 180),
-        templates,
-        activeProduct,
-        activeProductId,
-        activeCategoryId,
-        selectedModel,
-        bomTemplateId,
-        bomOverride,
-        materials,
-        defClear,
-        tubeAllow,
+        templates, activeProduct, activeProductId, activeCategoryId,
+        selectedModel, bomTemplateId, bomOverride, materials, defClear, tubeAllow,
       }),
     [
       widthCm, heightCm, templates, activeProduct, activeProductId,
@@ -243,9 +243,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     }
   }
 
-  function handleReset() {
-    setWidthCm("200");
-    setHeightCm("180");
+  function clearEstimateState() {
     setSelectedModel("");
     setBomTemplateId(null);
     setBomOverride(null);
@@ -255,6 +253,12 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     setManualLienzosByModel({});
     setAllowRotation(true);
     setRowRotationByModel({});
+  }
+
+  function handleReset() {
+    setWidthCm("200");
+    setHeightCm("180");
+    clearEstimateState();
     setClientModalOpen(false);
     setError(null);
   }
@@ -314,6 +318,8 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
       </div>
 
       <QuickQuoteForm
+        catalogMode={catalogMode}
+        hasRepairServices={hasRepairServices}
         widthCm={widthCm}
         heightCm={heightCm}
         activeSelection={activeSelection}
@@ -329,19 +335,16 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
         codeHistory={bundle?.code_history}
         taxRate={taxRate}
         loading={loading}
+        onCatalogModeChange={(mode) => {
+          setCatalogMode(mode);
+          setSelection("");
+          clearEstimateState();
+        }}
         onWidthChange={setWidthCm}
         onHeightChange={setHeightCm}
         onSelectionChange={(val) => {
           setSelection(val);
-          setSelectedModel("");
-          setBomTemplateId(null);
-          setBomOverride(null);
-          setResult(null);
-          setEstimateMeta(null);
-          setSelectedModels(new Set());
-          setManualLienzosByModel({});
-          setAllowRotation(true);
-          setRowRotationByModel({});
+          clearEstimateState();
         }}
         onModelChange={setSelectedModel}
         onTemplateChange={setBomTemplateId}

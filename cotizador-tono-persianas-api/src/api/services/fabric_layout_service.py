@@ -14,7 +14,7 @@ from api.schemas.quoter import ClearanceOverrideIn
 
 @dataclass
 class BlindLayoutResult:
-    material_id: uuid.UUID
+    material_id: uuid.UUID | None
     width_cm: Decimal
     height_cm: Decimal
     clearance_top_cm: Decimal
@@ -222,6 +222,49 @@ def evaluate_single_blind_layout(
     )
 
 
+def evaluate_no_fabric_layout(
+    width_cm: Decimal,
+    height_cm: Decimal,
+    top: Decimal | None,
+    bottom: Decimal | None,
+    left: Decimal | None,
+    right: Decimal | None,
+    clearance_overrides: list[ClearanceOverrideIn],
+    manual_lienzos: int | None,
+    lienzo_override_reason: str | None,
+    settings: BusinessSettings,
+) -> BlindLayoutResult:
+    """Layout helper for insumo-only repairs (include_fabric=False): preserves dimensions for BOM & $/m2."""
+    c_top, c_bottom, c_left, c_right, rec_ov, audit_events = validate_and_resolve_clearances(
+        top, bottom, left, right, clearance_overrides, settings
+    )
+    tube = Decimal(settings.tube_allowance_cm)
+    eff_width = width_cm + c_left + c_right
+    eff_drop = height_cm + c_top + c_bottom + tube
+    applied_lienzos = manual_lienzos if manual_lienzos is not None and manual_lienzos >= 1 else 1
+    return BlindLayoutResult(
+        material_id=None,
+        width_cm=width_cm,
+        height_cm=height_cm,
+        clearance_top_cm=c_top,
+        clearance_bottom_cm=c_bottom,
+        clearance_left_cm=c_left,
+        clearance_right_cm=c_right,
+        clearance_overrides=rec_ov,
+        tube_allowance_cm=tube,
+        effective_width_cm=eff_width,
+        effective_drop_cm=eff_drop,
+        selected_roll_width_cm=Decimal("0"),
+        is_rotated=False,
+        calculated_lienzos=1,
+        applied_lienzos=applied_lienzos,
+        lienzo_override_reason=lienzo_override_reason if applied_lienzos != 1 else None,
+        fabric_linear_meters=Decimal("0"),
+        warnings=[],
+        override_events=audit_events,
+    )
+
+
 def optimize_multi_blind_layouts(
     layouts: list[BlindLayoutResult],
     roll_widths_by_material: dict[uuid.UUID, list[Decimal]],
@@ -232,6 +275,8 @@ def optimize_multi_blind_layouts(
 
     indices_by_mat: dict[uuid.UUID, list[int]] = {}
     for idx, lay in enumerate(layouts):
+        if lay.material_id is None:
+            continue
         indices_by_mat.setdefault(lay.material_id, []).append(idx)
 
     for mat_id, idxs in indices_by_mat.items():

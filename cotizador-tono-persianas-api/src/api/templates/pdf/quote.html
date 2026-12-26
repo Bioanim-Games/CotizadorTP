@@ -191,8 +191,8 @@
           <td class="center code-cell">{{ r.code }}</td>
           <td class="left">{{ r.description_full }}</td>
           <td class="center">{{ r.quantity_display }}</td>
-          <td class="right">$ &nbsp; {{ "{:,.0f}".format(r.unit_price) }}</td>
-          <td class="right">$ &nbsp; {{ "{:,.0f}".format(r.line_total) }}</td>
+          <td class="right">{% if r.is_courtesy %}-{% else %}$ &nbsp; {{ "{:,.0f}".format(r.unit_price) }}{% endif %}</td>
+          <td class="right">{% if r.is_courtesy %}-{% else %}$ &nbsp; {{ "{:,.0f}".format(r.line_total) }}{% endif %}</td>
           <td class="right">{% if r.price_per_m2 is not none %}$ &nbsp; {{ "{:,.0f}".format(r.price_per_m2) }}{% endif %}</td>
         </tr>
         {% endfor %}

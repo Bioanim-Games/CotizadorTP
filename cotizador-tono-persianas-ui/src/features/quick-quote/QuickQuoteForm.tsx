@@ -7,6 +7,7 @@ import { QuickQuoteInsumosEditor } from "@/features/quick-quote/QuickQuoteInsumo
 import type {
   BomOverrideInput,
   BomTemplate,
+  CatalogKind,
   CodeChangeLog,
   FabricCategory,
   FinalProduct,
@@ -14,6 +15,8 @@ import type {
 } from "@/types/domain";
 
 interface QuickQuoteFormProps {
+  catalogMode: CatalogKind;
+  hasRepairServices: boolean;
   widthCm: string;
   heightCm: string;
   activeSelection: string;
@@ -29,6 +32,7 @@ interface QuickQuoteFormProps {
   codeHistory?: CodeChangeLog[];
   taxRate: number;
   loading: boolean;
+  onCatalogModeChange: (mode: CatalogKind) => void;
   onWidthChange: (val: string) => void;
   onHeightChange: (val: string) => void;
   onSelectionChange: (val: string) => void;
@@ -40,6 +44,8 @@ interface QuickQuoteFormProps {
 }
 
 export function QuickQuoteForm({
+  catalogMode,
+  hasRepairServices,
   widthCm,
   heightCm,
   activeSelection,
@@ -55,6 +61,7 @@ export function QuickQuoteForm({
   codeHistory,
   taxRate,
   loading,
+  onCatalogModeChange,
   onWidthChange,
   onHeightChange,
   onSelectionChange,
@@ -70,6 +77,28 @@ export function QuickQuoteForm({
       onSubmit={onSubmit}
       className="rounded-xl border border-stone-200 bg-white p-4 space-y-3 shadow-xs"
     >
+      {hasRepairServices && (
+        <div className="inline-flex rounded-lg border border-stone-200 bg-stone-50 p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => onCatalogModeChange("PRODUCT")}
+            className={`rounded-md px-3 py-1 font-semibold transition ${
+              catalogMode === "PRODUCT" ? "bg-stone-900 text-white" : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Productos Finales
+          </button>
+          <button
+            type="button"
+            onClick={() => onCatalogModeChange("SERVICE")}
+            className={`rounded-md px-3 py-1 font-semibold transition ${
+              catalogMode === "SERVICE" ? "bg-amber-700 text-white" : "text-stone-600 hover:text-stone-900"
+            }`}
+          >
+            Servicios de Reparación
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
         <div className="sm:col-span-2">
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
@@ -105,7 +134,7 @@ export function QuickQuoteForm({
         </div>
         <div className="sm:col-span-4">
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
-            <span>Producto final o categoría</span>
+            <span>{catalogMode === "SERVICE" ? "Servicio de reparación" : "Producto final o categoría"}</span>
             <FieldHelpButton helpKey="producto_final" />
           </label>
           <SearchableCombobox
@@ -114,18 +143,20 @@ export function QuickQuoteForm({
               ...products.map((p) => ({
                 value: `prod:${p.id}`,
                 label: `${p.product_code} — ${p.name}`,
-                badge: "Producto",
-                badgeTone: "stone" as const,
+                badge: catalogMode === "SERVICE" ? "Reparación" : "Producto",
+                badgeTone: (catalogMode === "SERVICE" ? "amber" : "stone") as "amber" | "stone",
               })),
-              ...categories.map((c) => ({
-                value: `cat:${c.id}`,
-                label: `${c.name} (${c.code})`,
-                badge: "Categoría",
-                badgeTone: "blue" as const,
-              })),
+              ...(catalogMode === "PRODUCT"
+                ? categories.map((c) => ({
+                    value: `cat:${c.id}`,
+                    label: `${c.name} (${c.code})`,
+                    badge: "Categoría",
+                    badgeTone: "blue" as const,
+                  }))
+                : []),
             ]}
             onChange={onSelectionChange}
-            placeholder="Buscar producto o categoría..."
+            placeholder={catalogMode === "SERVICE" ? "Buscar reparación..." : "Buscar producto o categoría..."}
             inputClassName="py-2 text-sm"
           />
         </div>

@@ -9,17 +9,26 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.core.errors import AppError
 from api.models.catalog import FinalProduct, Material
 from api.models.core import PaymentInstallmentPlan
-from api.models.enums import DiscountType, OverrideTargetType
+from api.models.enums import CatalogKind, DiscountType, MaterialType, OverrideTargetType
 from api.schemas.quoter import QuoteUpsertIn
 from api.services.bom_service import ResolvedBomLine, resolve_bom_for_blind
 from api.services.cloth_sku_resolver import resolve_blind_cloth_sku
-from api.services.fabric_layout_service import BlindLayoutResult, optimize_multi_blind_layouts
+from api.services.fabric_layout_service import (
+    BlindLayoutResult,
+    evaluate_no_fabric_layout,
+    optimize_multi_blind_layouts,
+)
 from api.services.pricing_service import get_effective_prices_map
 from api.services.seed_service import ensure_default_settings
 
 CROCKFORD_B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def _q2(val: Decimal) -> Decimal:
+    return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def generate_folio_base(now: datetime | None = None) -> tuple[str, int]:
@@ -83,14 +92,31 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
 
     all_prices = get_effective_prices_map(db, as_of=as_of)
 
-    resolved_items: list[tuple[Material, FinalProduct | None]] = []
+    resolved_items: list[tuple[Material | None, FinalProduct | None]] = []
     layouts: list[BlindLayoutResult] = []
     roll_widths_by_mat: dict[uuid.UUID, list[Decimal]] = {}
     for b in payload.blinds:
-        mat, prod, lay, widths = resolve_blind_cloth_sku(db, b, settings, all_prices)
-        resolved_items.append((mat, prod))
-        roll_widths_by_mat[mat.id] = widths
-        layouts.append(lay)
+        if b.include_fabric:
+            mat, prod, lay, widths = resolve_blind_cloth_sku(db, b, settings, all_prices)
+            resolved_items.append((mat, prod))
+            roll_widths_by_mat[mat.id] = widths
+            layouts.append(lay)
+        else:
+            prod = db.get(FinalProduct, b.product_id) if b.product_id else None
+            lay = evaluate_no_fabric_layout(
+                width_cm=Decimal(b.width_cm),
+                height_cm=Decimal(b.height_cm),
+                top=b.clearance_top_cm,
+                bottom=b.clearance_bottom_cm,
+                left=b.clearance_left_cm,
+                right=b.clearance_right_cm,
+                clearance_overrides=b.clearance_overrides,
+                manual_lienzos=b.manual_lienzos,
+                lienzo_override_reason=b.lienzo_override_reason,
+                settings=settings,
+            )
+            resolved_items.append((None, prod))
+            layouts.append(lay)
 
     optimized_meters, multi_blind_report = optimize_multi_blind_layouts(layouts, roll_widths_by_mat)
 
@@ -101,11 +127,16 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
 
     for idx, (b_in, (mat, prod), lay) in enumerate(zip(payload.blinds, resolved_items, layouts, strict=True)):
         eff_meters = optimized_meters[idx]
-        fabric_price = all_prices.get(mat.id)
-        f_unit_price = fabric_price.effective_base_unit_price if fabric_price else Decimal("0")
-        f_stale = fabric_price.stale_price_warning if fabric_price else True
-        if f_stale:
-            has_stale_prices = True
+        if mat is not None and b_in.include_fabric:
+            fabric_price = all_prices.get(mat.id)
+            f_unit_price = fabric_price.effective_base_unit_price if fabric_price else Decimal("0")
+            f_stale = fabric_price.stale_price_warning if fabric_price else True
+            if f_stale:
+                has_stale_prices = True
+        else:
+            fabric_price = None
+            f_unit_price = Decimal("0")
+            f_stale = False
 
         warnings = list(lay.warnings)
         if fabric_price and fabric_price.warning_message:
@@ -114,9 +145,16 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
             warnings.append(fabric_price.sibling_size_suggestion.suggestion_message)
 
         effective_tpl_id = b_in.bom_template_id or (prod.default_bom_template_id if prod else None)
+        cat_id = (mat.fabric_category_id if mat else None) or (prod.fabric_category_id if prod else None)
         tpl_id, bom_lines, bom_diverged = resolve_bom_for_blind(
-            db, lay, mat.fabric_category_id, effective_tpl_id, b_in.bom_items_override, all_prices
+            db, lay, cat_id, effective_tpl_id, b_in.bom_items_override, all_prices
         )
+        if not b_in.include_fabric and len(bom_lines) == 0:
+            raise AppError(
+                code="REPAIR_REQUIRES_FABRIC_OR_INSUMO",
+                message="Una reparación debe incluir tela o al menos 1 insumo.",
+                status_code=422,
+            )
         if any(line.stale_price_warning for line in bom_lines):
             has_stale_prices = True
 
@@ -128,7 +166,18 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         unit_net = calculated_unit_net
-        if b_in.manual_unit_net_price is not None and Decimal(b_in.manual_unit_net_price) != calculated_unit_net:
+        if b_in.is_courtesy:
+            unit_net = Decimal("0.00")
+            override_logs.append(
+                {
+                    "target_type": OverrideTargetType.BLIND.value,
+                    "field_name": "is_courtesy",
+                    "calculated_value": str(calculated_unit_net),
+                    "overridden_value": "0.00",
+                    "reason": (b_in.courtesy_reason or "Cortesía / Garantía ($0 al cliente)").strip(),
+                }
+            )
+        elif b_in.manual_unit_net_price is not None and Decimal(b_in.manual_unit_net_price) != calculated_unit_net:
             unit_net = Decimal(b_in.manual_unit_net_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             override_logs.append(
                 {
@@ -155,19 +204,27 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
 
         line_total_net = (unit_net * Decimal(b_in.quantity)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         area_m2 = (Decimal(b_in.width_cm) / Decimal("100")) * (Decimal(b_in.height_cm) / Decimal("100"))
+        ref_unit_for_m2 = calculated_unit_net if b_in.is_courtesy else unit_net
         price_per_m2 = (
-            (unit_net / area_m2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            (ref_unit_for_m2 / area_m2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if area_m2 > 0
             else Decimal("0.00")
         )
 
-        total_blinds_count += b_in.quantity
+        is_service_blind = (
+            (prod is not None and prod.catalog_kind == CatalogKind.SERVICE)
+            or (mat is not None and mat.material_type == MaterialType.REPAIR)
+            or (not b_in.include_fabric and prod is None)
+        )
+        if not is_service_blind:
+            total_blinds_count += b_in.quantity
         blinds_subtotal += line_total_net
 
+        base_label = prod.name if prod else (mat.name if mat else "SERVICIO DE REPARACIÓN")
         client_label = format_client_product_name(
-            prod.name if prod else mat.name,
-            b_in.model or mat.model,
-            b_in.color_variant or mat.color_variant,
+            base_label,
+            (b_in.model or (mat.model if mat else None)) if b_in.include_fabric else None,
+            (b_in.color_variant or (mat.color_variant if mat else None)) if b_in.include_fabric else None,
         )
 
         calculated_blinds.append(
@@ -175,10 +232,12 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
                 "sort_order": idx,
                 "room_label": b_in.room_label,
                 "product_id": str(prod.id) if prod else None,
-                "product_code_snapshot": prod.product_code if prod else mat.internal_code,
-                "material_id": str(mat.id),
+                "product_code_snapshot": prod.product_code if prod else (mat.internal_code if mat else "SERVICIO"),
+                "material_id": str(mat.id) if mat else None,
                 "manual_material_override": bool(b_in.manual_material_override),
-                "internal_code_snapshot": mat.internal_code,
+                "include_fabric": bool(b_in.include_fabric),
+                "is_courtesy": bool(b_in.is_courtesy),
+                "internal_code_snapshot": mat.internal_code if mat else (prod.product_code if prod else "SERVICIO"),
                 "fabric_name_snapshot": client_label,
                 "width_cm": str(lay.width_cm),
                 "height_cm": str(lay.height_cm),
@@ -215,46 +274,49 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
     services_out = []
     services_subtotal = Decimal("0.00")
     for idx, srv in enumerate(payload.service_items):
-        line_total = (Decimal(srv.quantity) * Decimal(srv.unit_price)).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        calc_srv_total = _q2(Decimal(srv.quantity) * Decimal(srv.unit_price))
+        code_up = srv.code_snapshot.strip().upper()
+        if srv.is_courtesy:
+            line_total = Decimal("0.00")
+            override_logs.append(
+                {
+                    "target_type": OverrideTargetType.QUOTE.value,
+                    "field_name": "service_courtesy",
+                    "calculated_value": str(calc_srv_total),
+                    "overridden_value": "0.00",
+                    "reason": f"Servicio {code_up} marcado como cortesía ($0 al cliente)",
+                }
+            )
+        else:
+            line_total = calc_srv_total
         services_subtotal += line_total
         services_out.append(
             {
                 "sort_order": idx,
                 "material_id": str(srv.material_id) if srv.material_id else None,
-                "code_snapshot": srv.code_snapshot.strip().upper(),
+                "code_snapshot": code_up,
                 "description": srv.description.strip(),
                 "quantity": str(srv.quantity),
-                "unit_price": str(Decimal(srv.unit_price).quantize(Decimal("0.01"))),
+                "unit_price": str(_q2(Decimal(srv.unit_price))),
                 "line_total": str(line_total),
+                "is_courtesy": bool(srv.is_courtesy),
             }
         )
 
-    subtotal = (blinds_subtotal + services_subtotal).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    subtotal = _q2(blinds_subtotal + services_subtotal)
     if payload.discount_type == DiscountType.PERCENT:
-        discount_amount = (subtotal * (Decimal(payload.discount_value) / Decimal("100"))).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        discount_amount = _q2(subtotal * (Decimal(payload.discount_value) / Decimal("100")))
     elif payload.discount_type == DiscountType.FIXED:
-        discount_amount = min(subtotal, Decimal(payload.discount_value)).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        discount_amount = _q2(min(subtotal, Decimal(payload.discount_value)))
     else:
         discount_amount = Decimal("0.00")
 
-    taxable_base = max(Decimal("0.00"), subtotal - discount_amount).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    tax_amount = (
-        (taxable_base * tax_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        if tax_enabled
-        else Decimal("0.00")
-    )
-    calculated_total = (taxable_base + tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    taxable_base = _q2(max(Decimal("0.00"), subtotal - discount_amount))
+    tax_amount = _q2(taxable_base * tax_rate) if tax_enabled else Decimal("0.00")
+    calculated_total = _q2(taxable_base + tax_amount)
     final_total = calculated_total
     if payload.manual_total_amount is not None and Decimal(payload.manual_total_amount) != calculated_total:
-        final_total = Decimal(payload.manual_total_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        final_total = _q2(Decimal(payload.manual_total_amount))
         override_logs.append(
             {
                 "target_type": OverrideTargetType.QUOTE.value,
@@ -267,10 +329,8 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
 
     installments = []
     for p in plans:
-        financed = (final_total * (Decimal("1") + Decimal(p.commission_rate))).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
-        monthly = (financed / Decimal(p.months)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        financed = _q2(final_total * (Decimal("1") + Decimal(p.commission_rate)))
+        monthly = _q2(financed / Decimal(p.months))
         installments.append(
             {
                 "months": p.months,

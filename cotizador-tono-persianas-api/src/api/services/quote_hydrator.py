@@ -25,8 +25,10 @@ def hydrate_quote_children(db: Session, quote: Quote, calc: dict[str, Any], user
             room_label=b["room_label"],
             product_id=uuid.UUID(b["product_id"]) if b.get("product_id") else None,
             product_code_snapshot=b.get("product_code_snapshot"),
-            material_id=uuid.UUID(b["material_id"]),
+            material_id=uuid.UUID(b["material_id"]) if b.get("material_id") else None,
             manual_material_override=bool(b.get("manual_material_override", False)),
+            include_fabric=bool(b.get("include_fabric", True)),
+            is_courtesy=bool(b.get("is_courtesy", False)),
             internal_code_snapshot=b["internal_code_snapshot"],
             fabric_name_snapshot=b["fabric_name_snapshot"],
             width_cm=Decimal(b["width_cm"]),
@@ -92,6 +94,7 @@ def hydrate_quote_children(db: Session, quote: Quote, calc: dict[str, Any], user
                 quantity=Decimal(srv["quantity"]),
                 unit_price=Decimal(srv["unit_price"]),
                 line_total=Decimal(srv["line_total"]),
+                is_courtesy=bool(srv.get("is_courtesy", False)),
                 sort_order=srv["sort_order"],
             )
         )

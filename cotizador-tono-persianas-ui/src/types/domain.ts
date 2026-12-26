@@ -1,4 +1,5 @@
 export type UserRole = "owner" | "admin" | "operator";
+export type CatalogKind = "PRODUCT" | "SERVICE";
 export type MaterialType = "FABRIC" | "HARDWARE" | "CONSUMABLE" | "SERVICE" | "REPAIR";
 export type QuoteStatus = "BORRADOR" | "ENVIADA" | "VENDIDA" | "CANCELADA";
 export type DiscountType = "NONE" | "PERCENT" | "FIXED";
@@ -144,6 +145,7 @@ export interface FinalProduct {
   product_code: string;
   name: string;
   product_type: string;
+  catalog_kind?: CatalogKind;
   fabric_category_id: string | null;
   default_bom_template_id: string | null;
   is_rotatable: boolean;
@@ -222,6 +224,7 @@ export interface BomTemplate {
   id: string;
   code: string;
   name: string;
+  catalog_kind?: CatalogKind;
   fabric_category_id: string | null;
   is_master: boolean;
   parent_template_id?: string | null;

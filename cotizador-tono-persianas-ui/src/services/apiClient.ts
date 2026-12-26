@@ -100,8 +100,11 @@ export function buildQuotePayload(draft: QuoteDraftRecord) {
       product_id: b.product_id || null,
       model: b.model || null,
       color_variant: b.color_variant || null,
-      material_id: b.material_id || null,
+      material_id: b.include_fabric === false ? null : b.material_id || null,
       manual_material_override: Boolean(b.manual_material_override),
+      include_fabric: b.include_fabric !== false,
+      is_courtesy: Boolean(b.is_courtesy),
+      courtesy_reason: b.courtesy_reason || null,
       width_cm: b.width_cm,
       height_cm: b.height_cm,
       clearance_top_cm: b.clearance_top_cm,
@@ -134,6 +137,7 @@ export function buildQuotePayload(draft: QuoteDraftRecord) {
       description: s.description,
       quantity: s.quantity,
       unit_price: s.unit_price,
+      is_courtesy: Boolean(s.is_courtesy),
     })),
   };
 }

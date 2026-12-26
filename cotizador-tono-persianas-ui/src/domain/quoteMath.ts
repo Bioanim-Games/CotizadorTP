@@ -36,6 +36,9 @@ export interface PreviewBlindResult {
   localBlindId: string;
   product: FinalProduct | null;
   productCodeSnapshot: string;
+  isServiceItem: boolean;
+  includeFabric: boolean;
+  isCourtesy: boolean;
   material: Material | null;
   recommendedMaterial: Material | null;
   recommendedRollWidthCm: number | null;
@@ -119,37 +122,56 @@ export function computeSingleBlindPreview(
 
   const effectiveWidthCm = blind.width_cm + blind.clearance_left_cm + blind.clearance_right_cm;
   const effectiveDropCm = blind.height_cm + blind.clearance_top_cm + blind.clearance_bottom_cm + tube;
+  const includeFabric = blind.include_fabric !== false;
+  const isCourtesy = Boolean(blind.is_courtesy);
 
-  const {
-    product,
-    material: mat,
-    layout: best,
-    recommendedMaterial,
-    recommendedLayout,
-    availableRolls,
-    rollOverrideWarning,
-  } = resolveBlindClothSkuOffline(blind, bundle, effectiveWidthCm, effectiveDropCm, allowRotation);
+  let product: FinalProduct | null = null;
+  let mat: Material | null = null;
+  let recommendedMaterial: Material | null = null;
+  let recommendedRollWidthCm: number | null = null;
+  let availableRolls: Material[] = [];
+  let rollOverrideWarning: string | null = null;
+  let selectedRollWidthCm = 0;
+  let calculatedLienzos = 1;
+  let appliedLienzos = blind.manual_lienzos ?? 1;
+  let isRotated = false;
+  let fabricLinearMeters = 0;
 
-  if (mat?.max_width_cm && effectiveWidthCm > Number(mat.max_width_cm)) {
-    warnings.push(`El ancho efectivo (${effectiveWidthCm} cm) excede el límite físico (${mat.max_width_cm} cm).`);
+  if (includeFabric) {
+    const resolved = resolveBlindClothSkuOffline(blind, bundle, effectiveWidthCm, effectiveDropCm, allowRotation);
+    product = resolved.product;
+    mat = resolved.material;
+    recommendedMaterial = resolved.recommendedMaterial;
+    recommendedRollWidthCm = resolved.recommendedLayout?.rollWidth ?? null;
+    availableRolls = resolved.availableRolls;
+    rollOverrideWarning = resolved.rollOverrideWarning;
+    selectedRollWidthCm = resolved.layout.rollWidth;
+    calculatedLienzos = resolved.layout.lienzos;
+    appliedLienzos = resolved.layout.lienzos;
+    isRotated = resolved.layout.rotated;
+    fabricLinearMeters = resolved.layout.meters;
+
+    if (mat?.max_width_cm && effectiveWidthCm > Number(mat.max_width_cm)) {
+      warnings.push(`El ancho efectivo (${effectiveWidthCm} cm) excede el límite físico (${mat.max_width_cm} cm).`);
+    }
+    if (mat?.max_height_cm && effectiveDropCm > Number(mat.max_height_cm)) {
+      warnings.push(`El alto efectivo (${effectiveDropCm} cm) excede el límite físico (${mat.max_height_cm} cm).`);
+    }
+    if (blind.manual_lienzos !== null && blind.manual_lienzos !== resolved.layout.lienzos) {
+      appliedLienzos = blind.manual_lienzos;
+      isRotated = false;
+      fabricLinearMeters = Number(((appliedLienzos * effectiveDropCm) / 100).toFixed(4));
+    }
+  } else {
+    product = blind.product_id
+      ? (bundle?.products ?? []).find((p) => p.id === blind.product_id) ?? null
+      : null;
   }
-  if (mat?.max_height_cm && effectiveDropCm > Number(mat.max_height_cm)) {
-    warnings.push(`El alto efectivo (${effectiveDropCm} cm) excede el límite físico (${mat.max_height_cm} cm).`);
-  }
 
-  let appliedLienzos = best.lienzos;
-  let isRotated = best.rotated;
-  let fabricLinearMeters = best.meters;
-  if (blind.manual_lienzos !== null && blind.manual_lienzos !== best.lienzos) {
-    appliedLienzos = blind.manual_lienzos;
-    isRotated = false;
-    fabricLinearMeters = Number(((appliedLienzos * effectiveDropCm) / 100).toFixed(4));
-  }
-
-  const fabricUnitPrice = Number(mat?.effective_price?.effective_base_unit_price ?? 0);
-  const stalePriceWarning = Boolean(mat?.effective_price?.stale_price_warning);
-  const staleWarningMessage = stripLeadingEmoji(mat?.effective_price?.warning_message);
-  const rawSibling = mat?.effective_price?.sibling_size_suggestion ?? null;
+  const fabricUnitPrice = includeFabric ? Number(mat?.effective_price?.effective_base_unit_price ?? 0) : 0;
+  const stalePriceWarning = includeFabric ? Boolean(mat?.effective_price?.stale_price_warning) : false;
+  const staleWarningMessage = includeFabric ? stripLeadingEmoji(mat?.effective_price?.warning_message) : null;
+  const rawSibling = includeFabric ? mat?.effective_price?.sibling_size_suggestion ?? null : null;
   const siblingSizeSuggestion = rawSibling
     ? { ...rawSibling, suggestion_message: stripLeadingEmoji(rawSibling.suggestion_message) || rawSibling.suggestion_message }
     : null;
@@ -164,29 +186,46 @@ export function computeSingleBlindPreview(
     appliedLienzos,
   });
 
-  const fabricCost = round2(fabricLinearMeters * fabricUnitPrice);
+  if (!includeFabric && bomLines.filter((l) => !l.is_blank_row).length === 0) {
+    validationErrors.push("Una reparación debe incluir tela o al menos 1 insumo.");
+  }
+
+  const isServiceItem =
+    Boolean(blind.is_service_item) ||
+    product?.catalog_kind === "SERVICE" ||
+    mat?.material_type === "REPAIR" ||
+    (!includeFabric && !product);
+
+  const fabricCost = includeFabric ? round2(fabricLinearMeters * fabricUnitPrice) : 0;
   const hardwareCost = round2(bomLines.reduce((acc, l) => acc + l.line_cost, 0));
   const calculatedUnitNetPrice = round2((fabricCost + hardwareCost) * markup);
-  const unitNetPrice =
-    blind.manual_unit_net_price !== null ? round2(blind.manual_unit_net_price) : calculatedUnitNetPrice;
+  const unitNetPrice = isCourtesy
+    ? 0
+    : blind.manual_unit_net_price !== null
+      ? round2(blind.manual_unit_net_price)
+      : calculatedUnitNetPrice;
   const lineTotalNet = round2(unitNetPrice * blind.quantity);
   const areaM2 = (blind.width_cm / 100) * (blind.height_cm / 100);
-  const pricePerM2 = areaM2 > 0 ? round2(unitNetPrice / areaM2) : 0;
+  const refUnitForM2 = isCourtesy ? calculatedUnitNetPrice : unitNetPrice;
+  const pricePerM2 = areaM2 > 0 ? round2(refUnitForM2 / areaM2) : 0;
 
   return {
     localBlindId: blind.localBlindId,
     product,
-    productCodeSnapshot: product?.product_code ?? mat?.internal_code ?? "---",
+    productCodeSnapshot: product?.product_code ?? mat?.internal_code ?? (isServiceItem ? "SERVICIO" : "---"),
+    isServiceItem,
+    includeFabric,
+    isCourtesy,
     material: mat,
     recommendedMaterial,
-    recommendedRollWidthCm: recommendedLayout?.rollWidth ?? null,
+    recommendedRollWidthCm,
     availableRolls,
     rollOverrideWarning,
     effectiveWidthCm,
     effectiveDropCm,
-    selectedRollWidthCm: best.rollWidth,
+    selectedRollWidthCm,
     isRotated,
-    calculatedLienzos: best.lienzos,
+    calculatedLienzos,
     appliedLienzos,
     fabricLinearMeters,
     fabricUnitPrice,
@@ -216,25 +255,37 @@ export function computeQuotePreview(draft: QuoteDraftRecord, bundle: SyncBundle 
   }
   for (const [i, b] of blinds.entries()) {
     const src = draft.blinds[i];
-    if (src.manual_material_override && b.recommendedMaterial && b.material && b.material.id !== b.recommendedMaterial.id) {
-      overrideSummary.push(`Persiana ${i + 1}: Rollo manual ${b.material.internal_code}`);
+    const rowTag = b.isServiceItem ? `Reparación #${i + 1}` : `Persiana ${i + 1}`;
+    if (b.isCourtesy) {
+      overrideSummary.push(`${rowTag}: Cortesía / Garantía ($0 al cliente)`);
+    }
+    if (b.includeFabric && src.manual_material_override && b.recommendedMaterial && b.material && b.material.id !== b.recommendedMaterial.id) {
+      overrideSummary.push(`${rowTag}: Rollo manual ${b.material.internal_code}`);
     }
     if (b.appliedLienzos !== b.calculatedLienzos) {
-      overrideSummary.push(`Persiana ${i + 1}: Lienzos ${b.calculatedLienzos} → ${b.appliedLienzos}`);
+      overrideSummary.push(`${rowTag}: Lienzos ${b.calculatedLienzos} → ${b.appliedLienzos}`);
     }
-    if (src.manual_unit_net_price !== null && src.manual_unit_net_price !== b.calculatedUnitNetPrice) {
-      overrideSummary.push(`Persiana ${i + 1}: Precio neto $${b.calculatedUnitNetPrice} → $${b.unitNetPrice}`);
+    if (!b.isCourtesy && src.manual_unit_net_price !== null && src.manual_unit_net_price !== b.calculatedUnitNetPrice) {
+      overrideSummary.push(`${rowTag}: Precio neto $${b.calculatedUnitNetPrice} → $${b.unitNetPrice}`);
     }
     if (b.bomDiverged) {
-      overrideSummary.push(`Persiana ${i + 1}: Lista de insumos modificada manualmente`);
+      overrideSummary.push(`${rowTag}: Lista de insumos modificada manualmente`);
     }
     if (src.clearance_overrides.length > 0) {
-      overrideSummary.push(`Persiana ${i + 1}: Holguras ajustadas manualmente`);
+      overrideSummary.push(`${rowTag}: Holguras ajustadas manualmente`);
+    }
+  }
+  for (const s of draft.service_items) {
+    if (s.is_courtesy) {
+      overrideSummary.push(`Servicio ${s.code_snapshot}: Cortesía ($0 al cliente)`);
     }
   }
 
   const blindsSub = blinds.reduce((s, b) => s + b.lineTotalNet, 0);
-  const srvSub = draft.service_items.reduce((s, x) => s + round2(x.quantity * x.unit_price), 0);
+  const srvSub = draft.service_items.reduce(
+    (s, x) => s + (x.is_courtesy ? 0 : round2(x.quantity * x.unit_price)),
+    0,
+  );
   const subtotal = round2(blindsSub + srvSub);
 
   let discountAmount = 0;
@@ -256,6 +307,11 @@ export function computeQuotePreview(draft: QuoteDraftRecord, bundle: SyncBundle 
     };
   });
 
+  const totalBlindsCount = draft.blinds.reduce(
+    (sum, b, i) => sum + (blinds[i]?.isServiceItem ? 0 : b.quantity),
+    0,
+  );
+
   return {
     blinds,
     subtotal,
@@ -264,7 +320,7 @@ export function computeQuotePreview(draft: QuoteDraftRecord, bundle: SyncBundle 
     taxAmount,
     calculatedTotal: finalTotal,
     finalTotal,
-    totalBlindsCount: draft.blinds.reduce((sum, b) => sum + b.quantity, 0),
+    totalBlindsCount,
     hasManualOverrides: overrideSummary.length > 0,
     hasStalePrices: blinds.some((b) => b.stalePriceWarning || b.bomLines.some((l) => l.stale_price_warning)),
     overrideSummary,

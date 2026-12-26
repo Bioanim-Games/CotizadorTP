@@ -6,7 +6,14 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from api.models.enums import BomCalcRule, DiscountType, OverrideTargetType, PdfSourceType, QuoteStatus
+from api.models.enums import (
+    BomCalcRule,
+    CatalogKind,
+    DiscountType,
+    OverrideTargetType,
+    PdfSourceType,
+    QuoteStatus,
+)
 
 
 class BomTemplateItemIn(BaseModel):
@@ -31,6 +38,7 @@ class BomTemplateItemOut(BaseModel):
 class BomTemplateCreate(BaseModel):
     code: str = Field(..., min_length=2, max_length=64)
     name: str = Field(..., min_length=2)
+    catalog_kind: CatalogKind = CatalogKind.PRODUCT
     fabric_category_id: uuid.UUID | None = None
     is_master: bool = True
     parent_template_id: uuid.UUID | None = None
@@ -39,6 +47,7 @@ class BomTemplateCreate(BaseModel):
 
 class BomTemplateUpdate(BaseModel):
     name: str | None = None
+    catalog_kind: CatalogKind | None = None
     is_active: bool | None = None
     items: list[BomTemplateItemIn] | None = None
 
@@ -49,6 +58,7 @@ class BomTemplateOut(BaseModel):
     id: uuid.UUID
     code: str
     name: str
+    catalog_kind: CatalogKind = CatalogKind.PRODUCT
     fabric_category_id: uuid.UUID | None
     is_master: bool
     parent_template_id: uuid.UUID | None
@@ -79,6 +89,9 @@ class QuoteBlindIn(BaseModel):
     color_variant: str | None = None
     material_id: uuid.UUID | None = None
     manual_material_override: bool = False
+    include_fabric: bool = True
+    is_courtesy: bool = False
+    courtesy_reason: str | None = None
     width_cm: Decimal = Field(..., gt=0)
     height_cm: Decimal = Field(..., gt=0)
     clearance_top_cm: Decimal | None = Field(default=None, ge=0)
@@ -101,6 +114,7 @@ class QuoteServiceItemIn(BaseModel):
     description: str = Field(..., min_length=2)
     quantity: Decimal = Field(default=Decimal("1"), gt=0)
     unit_price: Decimal = Field(..., ge=0)
+    is_courtesy: bool = False
 
 
 class QuoteUpsertIn(BaseModel):

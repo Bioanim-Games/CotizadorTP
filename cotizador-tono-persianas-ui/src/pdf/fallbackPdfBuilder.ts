@@ -53,9 +53,9 @@ export async function buildOfflineFallbackPdf(
     ...preview.blinds.map((b, i) => {
       const src = draft.blinds[i];
       const title = formatClientProductName(
-        b.product?.name ?? b.material?.name ?? "PERSIANA",
-        src.model || b.material?.model,
-        src.color_variant || b.material?.color_variant,
+        b.product?.name ?? b.material?.name ?? (b.isServiceItem ? "SERVICIO DE REPARACIÓN" : "PERSIANA"),
+        b.includeFabric ? src.model || b.material?.model : null,
+        b.includeFabric ? src.color_variant || b.material?.color_variant : null,
       );
       const lienzoWord = b.appliedLienzos === 1 ? "LIENZO" : "LIENZOS";
       const roomPart = src.room_label ? ` (${src.room_label})` : "";
@@ -67,6 +67,7 @@ export async function buildOfflineFallbackPdf(
         unitPrice: b.unitNetPrice,
         lineTotal: b.lineTotalNet,
         pricePerM2: b.pricePerM2,
+        isCourtesy: b.isCourtesy,
       };
     }),
     ...draft.service_items.map((s) => ({
@@ -75,8 +76,9 @@ export async function buildOfflineFallbackPdf(
       description: s.description,
       quantityDisplay: String(s.quantity),
       unitPrice: s.unit_price,
-      lineTotal: s.quantity * s.unit_price,
+      lineTotal: s.is_courtesy ? 0 : s.quantity * s.unit_price,
       pricePerM2: null,
+      isCourtesy: Boolean(s.is_courtesy),
     })),
   ];
 
@@ -164,8 +166,8 @@ export async function buildOfflineFallbackPdf(
         r.code,
         r.description,
         r.quantityDisplay,
-        moneyInt(r.unitPrice),
-        moneyInt(r.lineTotal),
+        r.isCourtesy ? "-" : moneyInt(r.unitPrice),
+        r.isCourtesy ? "-" : moneyInt(r.lineTotal),
         r.pricePerM2 !== null ? moneyInt(r.pricePerM2) : "",
       ]);
     }

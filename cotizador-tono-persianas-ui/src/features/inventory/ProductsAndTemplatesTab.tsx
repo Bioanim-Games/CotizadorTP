@@ -3,10 +3,10 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
 import { BomTemplatesTableSection } from "@/features/inventory/BomTemplatesTableSection";
-import { FinalProductsTableSection } from "@/features/inventory/FinalProductsTableSection";
+import { FinalProductsCatalogSections } from "@/features/inventory/FinalProductsTableSection";
 import { TemplateEditorModal } from "@/features/inventory/TemplateEditorModal";
 import { apiClient } from "@/services/apiClient";
-import type { BomTemplate, FinalProduct, SyncBundle } from "@/types/domain";
+import type { BomTemplate, CatalogKind, FinalProduct, SyncBundle } from "@/types/domain";
 
 interface ProductsAndTemplatesTabProps {
   bundle: SyncBundle | null;
@@ -38,8 +38,18 @@ export function ProductsAndTemplatesTab({
   const [prodCode, setProdCode] = useState("");
   const [prodName, setProdName] = useState("");
   const [prodType, setProdType] = useState("SHEER");
+  const [prodKind, setProdKind] = useState<CatalogKind>("PRODUCT");
   const [prodCatId, setProdCatId] = useState("");
   const [prodTplId, setProdTplId] = useState("");
+
+  const realProducts = useMemo(
+    () => products.filter((p) => (p.catalog_kind ?? "PRODUCT") !== "SERVICE"),
+    [products],
+  );
+  const repairServices = useMemo(
+    () => products.filter((p) => p.catalog_kind === "SERVICE"),
+    [products],
+  );
 
   const [tplModalOpen, setTplModalOpen] = useState(false);
   const [editingTpl, setEditingTpl] = useState<BomTemplate | null>(null);
@@ -60,8 +70,11 @@ export function ProductsAndTemplatesTab({
   );
 
   const tplOptions = useMemo(
-    () => templates.map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
-    [templates],
+    () =>
+      templates
+        .filter((t) => (t.catalog_kind ?? "PRODUCT") === prodKind)
+        .map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),
+    [templates, prodKind],
   );
 
   const catOptions = useMemo(
@@ -74,6 +87,7 @@ export function ProductsAndTemplatesTab({
     setProdCode(p.product_code);
     setProdName(p.name);
     setProdType(p.product_type);
+    setProdKind(p.catalog_kind ?? "PRODUCT");
     setProdCatId(p.fabric_category_id ?? "");
     setProdTplId(p.default_bom_template_id ?? "");
   }
@@ -115,6 +129,7 @@ export function ProductsAndTemplatesTab({
     setProdCode("");
     setProdName("");
     setProdType("SHEER");
+    setProdKind("PRODUCT");
     setProdCatId("");
     setProdTplId("");
   }
@@ -123,7 +138,7 @@ export function ProductsAndTemplatesTab({
     e.preventDefault();
     const cleanedCode = prodCode.trim().toUpperCase();
     if (!cleanedCode) {
-      setError("El código del producto final es obligatorio.");
+      setError("El código del producto o servicio es obligatorio.");
       return;
     }
     setSaving(true);
@@ -134,20 +149,22 @@ export function ProductsAndTemplatesTab({
         product_code: cleanedCode,
         name: prodName.trim(),
         product_type: prodType.trim().toUpperCase(),
+        catalog_kind: prodKind,
         fabric_category_id: prodCatId || null,
         default_bom_template_id: prodTplId || null,
       };
+      const label = prodKind === "SERVICE" ? "Servicio de reparación" : "Producto final";
       if (editingProd) {
         await apiClient.updateProduct(editingProd.id, payload);
-        setMsg(`Producto final ${payload.product_code} actualizado.`);
+        setMsg(`${label} ${payload.product_code} actualizado.`);
       } else {
         await apiClient.createProduct(payload);
-        setMsg(`Producto final ${payload.product_code} creado.`);
+        setMsg(`${label} ${payload.product_code} creado.`);
       }
       resetProdForm();
       await onRefresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el producto final.");
+      setError(err instanceof Error ? err.message : "No se pudo guardar el registro.");
     } finally {
       setSaving(false);
     }
@@ -200,11 +217,11 @@ export function ProductsAndTemplatesTab({
         </div>
       )}
 
-      {/* Section 1: Final Products CRUD */}
+      {/* Section 1: Final Products & Repair Services CRUD */}
       <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
-            <Package className="h-4 w-4" /> Productos Finales ({products.length})
+            <Package className="h-4 w-4" /> Productos Finales ({realProducts.length}) y Servicios de Reparación ({repairServices.length})
           </h3>
           {editingProd && (
             <button
@@ -212,7 +229,7 @@ export function ProductsAndTemplatesTab({
               onClick={resetProdForm}
               className="text-xs text-stone-600 underline hover:text-stone-900"
             >
-              Limpiar / Nuevo producto
+              Limpiar / Nuevo registro
             </button>
           )}
         </div>
@@ -222,6 +239,23 @@ export function ProductsAndTemplatesTab({
           onSubmit={handleSaveProduct}
           className="scroll-mt-20 grid grid-cols-1 sm:grid-cols-6 gap-2.5 bg-stone-50 p-3 rounded-lg border border-stone-200"
         >
+          <div className="sm:col-span-2">
+            <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
+              <span>Clasificación</span>
+            </label>
+            <select
+              value={prodKind}
+              onChange={(e) => {
+                const next = e.target.value as CatalogKind;
+                setProdKind(next);
+                setProdTplId("");
+              }}
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-medium"
+            >
+              <option value="PRODUCT">Producto final (Persiana / Cortina)</option>
+              <option value="SERVICE">Servicio / Reparación</option>
+            </select>
+          </div>
           <div className="sm:col-span-2">
             <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
               <span>Código</span>
@@ -238,21 +272,8 @@ export function ProductsAndTemplatesTab({
               customValuePrefix="Crear nuevo código:"
               onRawInputChange={(raw) => handleCodeInputChange(raw)}
               onChange={(val) => handleCodeInputChange(val)}
-              placeholder="Buscar o escribir código (ej. SENT05)..."
+              placeholder={prodKind === "SERVICE" ? "Ej. REPT07..." : "Ej. SENT05..."}
               inputClassName="text-xs font-mono uppercase py-1.5"
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
-              <span>Nombre comercial</span>
-              <FieldHelpButton helpKey="prod_nombre" />
-            </label>
-            <input
-              required
-              value={prodName}
-              onChange={(e) => setProdName(e.target.value)}
-              placeholder="SHEER ELEGANCE PREMIUM"
-              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             />
           </div>
           <div className="sm:col-span-2">
@@ -264,7 +285,20 @@ export function ProductsAndTemplatesTab({
               required
               value={prodType}
               onChange={(e) => setProdType(e.target.value.toUpperCase())}
-              placeholder="SHEER, ROLLER, CORTINA..."
+              placeholder={prodKind === "SERVICE" ? "REPARACION SHEER, REPARACION ROLLER..." : "SHEER, ROLLER, CORTINA..."}
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
+              <span>Nombre comercial</span>
+              <FieldHelpButton helpKey="prod_nombre" />
+            </label>
+            <input
+              required
+              value={prodName}
+              onChange={(e) => setProdName(e.target.value)}
+              placeholder={prodKind === "SERVICE" ? "REPARACION CLUTCH SHEER" : "SHEER ELEGANCE PREMIUM"}
               className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             />
           </div>
@@ -282,9 +316,9 @@ export function ProductsAndTemplatesTab({
               inputClassName="text-xs py-1.5"
             />
           </div>
-          <div className="sm:col-span-3">
+          <div className="sm:col-span-2">
             <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
-              <span>Plantilla de insumos predeterminada</span>
+              <span>Plantilla predeterminada</span>
               <FieldHelpButton helpKey="prod_plantilla" />
             </label>
             <SearchableCombobox
@@ -292,26 +326,26 @@ export function ProductsAndTemplatesTab({
               clearable
               options={tplOptions}
               onChange={(val) => setProdTplId(val)}
-              placeholder="Buscar plantilla de insumos..."
+              placeholder={prodKind === "SERVICE" ? "Plantilla de reparación..." : "Plantilla de producto..."}
               inputClassName="text-xs py-1.5"
             />
           </div>
-          <div className="sm:col-span-1 flex items-end">
+          <div className="sm:col-span-6 flex items-center justify-between gap-2 pt-0.5">
+            <p className="text-[11px] text-stone-500">
+              Nota: Puedes reclasificar cualquier registro entre <strong>Producto final</strong> y{" "}
+              <strong>Servicio / Reparación</strong> al editarlo.
+            </p>
             <button
               type="submit"
               disabled={!isOnline || saving}
-              className="w-full rounded-lg bg-stone-900 text-white py-2 text-xs font-semibold hover:bg-stone-800 disabled:opacity-50"
+              className="rounded-lg bg-stone-900 text-white px-4 py-1.5 text-xs font-semibold hover:bg-stone-800 disabled:opacity-50 shrink-0"
             >
               {editingProd ? "Actualizar" : "Crear"}
             </button>
           </div>
-          <p className="sm:col-span-6 text-[11px] text-stone-500">
-            Nota: La rotación vertical se configura directamente por <strong>tela</strong> en la pestaña{" "}
-            <strong>Existencias</strong>.
-          </p>
         </form>
 
-        <FinalProductsTableSection
+        <FinalProductsCatalogSections
           products={products}
           templates={templates}
           codeHistory={codeHistory}
