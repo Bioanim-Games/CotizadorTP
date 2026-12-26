@@ -2,10 +2,18 @@ import { useEffect, useState } from "react";
 import { PurchaseCreateForm } from "@/features/inventory/PurchaseCreateForm";
 import { PurchaseHistoryTable } from "@/features/inventory/PurchaseHistoryTable";
 import { apiClient } from "@/services/apiClient";
-import type { CodeChangeLog, Material, PurchaseRecord, Supplier, ToolItem } from "@/types/domain";
+import type {
+  CodeChangeLog,
+  FinalProduct,
+  Material,
+  PurchaseRecord,
+  Supplier,
+  ToolItem,
+} from "@/types/domain";
 
 interface PurchasesTabProps {
   materials: Material[];
+  products: FinalProduct[];
   suppliers: Supplier[];
   codeHistory: CodeChangeLog[];
   taxRate: number;
@@ -15,6 +23,7 @@ interface PurchasesTabProps {
 
 export function PurchasesTab({
   materials,
+  products,
   suppliers,
   codeHistory,
   taxRate,
@@ -50,6 +59,7 @@ export function PurchasesTab({
 
       <PurchaseCreateForm
         materials={materials}
+        products={products}
         tools={tools}
         suppliers={suppliers}
         taxRate={taxRate}

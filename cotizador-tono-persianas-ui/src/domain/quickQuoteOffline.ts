@@ -1,5 +1,6 @@
 import { resolvePreviewBomLines, resolveTemplateForBlind, type PreviewBomLine } from "@/domain/bomPreviewMath";
 import { evaluateLayoutForMaterial, getMaterialRollWidths } from "@/domain/clothSkuResolver";
+import { quickQuoteVariantKey } from "@/domain/fabricCodeBuilder";
 import { computeSingleBlindPreview } from "@/domain/quoteMath";
 import type {
   BomOverrideInput,
@@ -16,16 +17,27 @@ function estimateAutoLienzosForPreview(params: {
   activeProductId: string | null;
   activeCategoryId: string | null;
   selectedModel: string;
+  selectedColor?: string;
   effectiveWidthCm: number;
   effectiveDropCm: number;
 }): number {
-  const { materials, activeProductId, activeCategoryId, selectedModel, effectiveWidthCm, effectiveDropCm } = params;
+  const {
+    materials,
+    activeProductId,
+    activeCategoryId,
+    selectedModel,
+    selectedColor = "",
+    effectiveWidthCm,
+    effectiveDropCm,
+  } = params;
   const targetModel = selectedModel.trim().toUpperCase();
+  const targetColor = selectedColor.trim().toUpperCase();
   const candidates = materials.filter((m) => {
     if (!m.is_active || (m.material_type !== "FABRIC" && m.material_type !== "REPAIR")) return false;
     if (activeProductId && m.product_id !== activeProductId) return false;
     if (!activeProductId && activeCategoryId && m.fabric_category_id !== activeCategoryId) return false;
     if (targetModel && (m.model || m.name || "").trim().toUpperCase() !== targetModel) return false;
+    if (targetColor && (m.color_variant || "").trim().toUpperCase() !== targetColor) return false;
     return true;
   });
   if (candidates.length === 0) return 1;
@@ -46,6 +58,7 @@ export function buildQuickQuotePreviewBom(params: {
   activeProductId: string | null;
   activeCategoryId?: string | null;
   selectedModel: string;
+  selectedColor?: string;
   bomTemplateId: string | null;
   bomOverride: BomOverrideInput[] | null;
   materials: Material[];
@@ -61,6 +74,7 @@ export function buildQuickQuotePreviewBom(params: {
     activeProductId,
     activeCategoryId = null,
     selectedModel,
+    selectedColor = "",
     bomTemplateId,
     bomOverride,
     materials,
@@ -76,6 +90,7 @@ export function buildQuickQuotePreviewBom(params: {
       activeProductId,
       activeCategoryId,
       selectedModel,
+      selectedColor,
       effectiveWidthCm,
       effectiveDropCm,
     });
@@ -125,6 +140,7 @@ export function estimateQuickQuoteOffline(params: {
   productId: string | null;
   categoryId: string | null;
   modelFilter: string | null;
+  colorFilter?: string | null;
   manualLienzos: number | null;
   allowRotation?: boolean;
   bomTemplateId: string | null;
@@ -137,6 +153,7 @@ export function estimateQuickQuoteOffline(params: {
     productId,
     categoryId,
     modelFilter,
+    colorFilter = null,
     manualLienzos,
     allowRotation = true,
     bomTemplateId,
@@ -151,10 +168,14 @@ export function estimateQuickQuoteOffline(params: {
       const mLabel = (m.model || m.name || "").trim().toLowerCase();
       if (mLabel !== modelFilter.trim().toLowerCase()) return false;
     }
+    if (colorFilter) {
+      const cLabel = (m.color_variant || "").trim().toLowerCase();
+      if (cLabel !== colorFilter.trim().toLowerCase()) return false;
+    }
     return true;
   });
   if (fabrics.length === 0) {
-    throw new Error("No hay telas activas en caché local para esta selección.");
+    throw new Error("No hay telas activas en caché local para el producto, modelo y color seleccionados.");
   }
 
   const settings = bundle?.settings;
@@ -163,12 +184,13 @@ export function estimateQuickQuoteOffline(params: {
   const taxRate = Number(settings?.default_tax_rate ?? 0.16);
   const defClear = Number(settings?.default_clearance_top_cm ?? 10);
 
-  const bestByModel = new Map<string, { rank: number[]; variant: QuickQuoteVariant; staleMsg: string | null }>();
-  const modelCanRotate = new Map<string, boolean>();
+  const bestByVariant = new Map<string, { rank: number[]; variant: QuickQuoteVariant; staleMsg: string | null }>();
+  const variantCanRotate = new Map<string, boolean>();
 
   for (const fab of fabrics) {
     const modelName = (fab.model || fab.name || fab.internal_code).trim();
-    const key = modelName.toUpperCase();
+    const colorLabel = (fab.color_variant || "").trim() || null;
+    const key = quickQuoteVariantKey({ model: modelName, color_variant: colorLabel });
     const res = computeSingleBlindPreview(
       {
         localBlindId: fab.id,
@@ -199,7 +221,7 @@ export function estimateQuickQuoteOffline(params: {
     );
     const widths = getMaterialRollWidths(fab);
     const skuCanRotate = Boolean(fab.is_rotatable) && widths.some((w) => w >= res.effectiveDropCm);
-    modelCanRotate.set(key, Boolean(modelCanRotate.get(key)) || skuCanRotate);
+    variantCanRotate.set(key, Boolean(variantCanRotate.get(key)) || skuCanRotate);
 
     const net = Math.round(res.unitNetPrice * 100) / 100;
     const total = taxEnabled ? Math.round(net * (1 + taxRate) * 100) / 100 : net;
@@ -217,7 +239,7 @@ export function estimateQuickQuoteOffline(params: {
 
     const variant: QuickQuoteVariant = {
       model: modelName,
-      color_variant: fab.color_variant ?? null,
+      color_variant: colorLabel,
       fabric_sku: fab.internal_code,
       roll_width_cm: String(rollWidth),
       calculated_lienzos: res.calculatedLienzos,
@@ -233,9 +255,9 @@ export function estimateQuickQuoteOffline(params: {
       warnings: variantWarnings,
     };
 
-    const existing = bestByModel.get(key);
+    const existing = bestByVariant.get(key);
     if (!existing || compareRank(rank, existing.rank) < 0) {
-      bestByModel.set(key, {
+      bestByVariant.set(key, {
         rank,
         variant,
         staleMsg: res.stalePriceWarning ? res.staleWarningMessage : null,
@@ -243,12 +265,14 @@ export function estimateQuickQuoteOffline(params: {
     }
   }
 
-  const winners = Array.from(bestByModel.values()).sort((a, b) =>
-    a.variant.model.localeCompare(b.variant.model),
-  );
+  const winners = Array.from(bestByVariant.values()).sort((a, b) => {
+    const byMod = a.variant.model.localeCompare(b.variant.model);
+    if (byMod !== 0) return byMod;
+    return (a.variant.color_variant ?? "").localeCompare(b.variant.color_variant ?? "");
+  });
   const variants = winners.map((w) => ({
     ...w.variant,
-    can_rotate: Boolean(modelCanRotate.get(w.variant.model.toUpperCase())),
+    can_rotate: Boolean(variantCanRotate.get(quickQuoteVariantKey(w.variant))),
   }));
   const totals = variants.map((v) => Number(v.unit_total_with_tax));
   const hasStale = variants.some((v) => v.stale_price_warning);

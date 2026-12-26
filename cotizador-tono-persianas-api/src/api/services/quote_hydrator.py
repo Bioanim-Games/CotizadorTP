@@ -27,6 +27,8 @@ def hydrate_quote_children(db: Session, quote: Quote, calc: dict[str, Any], user
             product_code_snapshot=b.get("product_code_snapshot"),
             material_id=uuid.UUID(b["material_id"]) if b.get("material_id") else None,
             manual_material_override=bool(b.get("manual_material_override", False)),
+            is_service_item=bool(b.get("is_service_item", False)),
+            custom_description=b.get("custom_description"),
             include_fabric=bool(b.get("include_fabric", True)),
             is_courtesy=bool(b.get("is_courtesy", False)),
             internal_code_snapshot=b["internal_code_snapshot"],

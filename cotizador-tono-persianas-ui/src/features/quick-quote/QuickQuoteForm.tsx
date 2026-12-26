@@ -21,9 +21,11 @@ interface QuickQuoteFormProps {
   heightCm: string;
   activeSelection: string;
   selectedModel: string;
+  selectedColor: string;
   products: FinalProduct[];
   categories: FabricCategory[];
   availableModels: string[];
+  availableColors: string[];
   previewBomLines: PreviewBomLine[];
   hasOverrides: boolean;
   bomTemplateId: string | null;
@@ -37,6 +39,7 @@ interface QuickQuoteFormProps {
   onHeightChange: (val: string) => void;
   onSelectionChange: (val: string) => void;
   onModelChange: (val: string) => void;
+  onColorChange: (val: string) => void;
   onTemplateChange: (tplId: string | null) => void;
   onBomLinesChange: (lines: BomOverrideInput[] | null) => void;
   onSubmit: (e: FormEvent) => void;
@@ -50,9 +53,11 @@ export function QuickQuoteForm({
   heightCm,
   activeSelection,
   selectedModel,
+  selectedColor,
   products,
   categories,
   availableModels,
+  availableColors,
   previewBomLines,
   hasOverrides,
   bomTemplateId,
@@ -66,6 +71,7 @@ export function QuickQuoteForm({
   onHeightChange,
   onSelectionChange,
   onModelChange,
+  onColorChange,
   onTemplateChange,
   onBomLinesChange,
   onSubmit,
@@ -132,7 +138,7 @@ export function QuickQuoteForm({
             className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium tabular-nums"
           />
         </div>
-        <div className="sm:col-span-4">
+        <div className="sm:col-span-3">
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
             <span>{catalogMode === "SERVICE" ? "Servicio de reparación" : "Producto final o categoría"}</span>
             <FieldHelpButton helpKey="producto_final" />
@@ -160,7 +166,7 @@ export function QuickQuoteForm({
             inputClassName="py-2 text-sm"
           />
         </div>
-        <div className="sm:col-span-4">
+        <div className="sm:col-span-3">
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
             <span>Modelo (opcional)</span>
             <FieldHelpButton helpKey="modelo_color" />
@@ -174,6 +180,24 @@ export function QuickQuoteForm({
             ]}
             onChange={onModelChange}
             placeholder="Todos los modelos"
+            inputClassName="py-2 text-sm"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
+            <span>Color (opcional)</span>
+            <FieldHelpButton helpKey="color_tela" />
+          </label>
+          <SearchableCombobox
+            value={selectedColor}
+            clearable
+            disabled={availableColors.length === 0}
+            options={[
+              { value: "", label: "Todos" },
+              ...availableColors.map((c) => ({ value: c, label: c })),
+            ]}
+            onChange={onColorChange}
+            placeholder="Todos"
             inputClassName="py-2 text-sm"
           />
         </div>

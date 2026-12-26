@@ -12,6 +12,7 @@ import type {
   QuickQuoteResult,
   QuoteDraftRecord,
   QuoteStatus,
+  RepairPatternsResponse,
   ServerQuoteRecord,
   Supplier,
   SyncBundle,
@@ -98,6 +99,8 @@ export function buildQuotePayload(draft: QuoteDraftRecord) {
     blinds: draft.blinds.map((b) => ({
       room_label: b.room_label || null,
       product_id: b.product_id || null,
+      is_service_item: Boolean(b.is_service_item),
+      custom_description: (b.custom_description ?? "").trim() || null,
       model: b.model || null,
       color_variant: b.color_variant || null,
       material_id: b.include_fabric === false ? null : b.material_id || null,
@@ -196,6 +199,7 @@ export const apiClient = {
   createClient: (body: Record<string, unknown>) =>
     requestJson<ClientItem>("/api/v1/clients", { method: "POST", body: JSON.stringify(body) }),
   listBomTemplates: () => requestJson<BomTemplate[]>("/api/v1/bom-templates"),
+  getRepairPatterns: () => requestJson<RepairPatternsResponse>("/api/v1/bom-templates/repair-patterns"),
   createBomTemplate: (body: Record<string, unknown>) =>
     requestJson<BomTemplate>("/api/v1/bom-templates", { method: "POST", body: JSON.stringify(body) }),
   updateBomTemplate: (id: string, body: Record<string, unknown>) =>
@@ -210,6 +214,7 @@ export const apiClient = {
     product_id?: string;
     fabric_category_id?: string;
     model?: string;
+    color_variant?: string;
     manual_lienzos?: number | null;
     allow_rotation?: boolean;
     bom_template_id?: string | null;

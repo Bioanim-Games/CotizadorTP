@@ -179,6 +179,8 @@ class QuoteBlind(Base):
     product_code_snapshot: Mapped[str | None] = mapped_column(String(32))
     material_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("materials.id"), nullable=True)
     manual_material_override: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_service_item: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    custom_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     include_fabric: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_courtesy: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     internal_code_snapshot: Mapped[str] = mapped_column(String(32), nullable=False)

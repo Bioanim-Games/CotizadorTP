@@ -45,20 +45,21 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
     fabrics = list(db.scalars(stmt).all())
     if payload.model and payload.model.strip():
         target_model = payload.model.strip().upper()
-        matched = [f for f in fabrics if (f.model or "").strip().upper() == target_model]
-        if matched:
-            fabrics = matched
+        fabrics = [f for f in fabrics if (f.model or "").strip().upper() == target_model]
+    if payload.color_variant and payload.color_variant.strip():
+        target_color = payload.color_variant.strip().upper()
+        fabrics = [f for f in fabrics if (f.color_variant or "").strip().upper() == target_color]
 
     if not fabrics:
         raise AppError(
             code="NO_FABRICS_IN_CATEGORY",
-            message="No hay telas activas registradas para la selección.",
+            message="No hay telas activas registradas para el producto, modelo y color seleccionados.",
             status_code=404,
         )
 
     prices = get_effective_prices_map(db)
-    best_by_model: dict[str, tuple[tuple, QuickQuoteVariantOut, str | None]] = {}
-    model_can_rotate: dict[str, bool] = {}
+    best_by_variant: dict[tuple[str, str], tuple[tuple, QuickQuoteVariantOut, str | None]] = {}
+    variant_can_rotate: dict[tuple[str, str], bool] = {}
 
     for fab in fabrics:
         widths = get_material_roll_widths(fab)
@@ -103,14 +104,16 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
         )
 
         model_key = (fab.model or fab.name or fab.internal_code).strip()
+        color_label = (fab.color_variant or "").strip() or None
+        variant_key = (model_key.upper(), (color_label or "").upper())
         sku_can_rotate = bool(fab.is_rotatable) and any(w >= lay.effective_drop_cm for w in widths)
-        model_can_rotate[model_key] = model_can_rotate.get(model_key, False) or sku_can_rotate
+        variant_can_rotate[variant_key] = variant_can_rotate.get(variant_key, False) or sku_can_rotate
 
         stale_rank = 1 if f_stale else 0
         rank = (lay.applied_lienzos, lay.fabric_linear_meters, lay.selected_roll_width_cm, stale_rank, total_with_tax)
         variant = QuickQuoteVariantOut(
             model=model_key,
-            color_variant=fab.color_variant,
+            color_variant=color_label,
             fabric_sku=fab.internal_code,
             roll_width_cm=lay.selected_roll_width_cm,
             calculated_lienzos=lay.calculated_lienzos,
@@ -125,13 +128,17 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
             stale_price_warning=f_stale or any(bl.stale_price_warning for bl in bom_lines),
             warnings=list(lay.warnings),
         )
-        if model_key not in best_by_model or rank < best_by_model[model_key][0]:
-            best_by_model[model_key] = (rank, variant, stale_msg)
+        if variant_key not in best_by_variant or rank < best_by_variant[variant_key][0]:
+            best_by_variant[variant_key] = (rank, variant, stale_msg)
 
-    winners = sorted(best_by_model.values(), key=lambda entry: entry[1].model.lower())
+    winners = sorted(
+        best_by_variant.values(),
+        key=lambda entry: (entry[1].model.lower(), (entry[1].color_variant or "").lower()),
+    )
     variants: list[QuickQuoteVariantOut] = []
     for _, variant, _ in winners:
-        variant.can_rotate = model_can_rotate.get(variant.model, False)
+        vkey = (variant.model.upper(), (variant.color_variant or "").upper())
+        variant.can_rotate = variant_can_rotate.get(vkey, False)
         variants.append(variant)
     totals = [v.unit_total_with_tax for v in variants]
     has_stale = any(v.stale_price_warning for v in variants)

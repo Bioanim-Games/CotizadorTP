@@ -39,7 +39,7 @@ def assign_yearly_sequence_if_missing(db: Session, quote: Quote, user: UserProfi
         return quote.folio_display
 
     if not quote.is_folio_finalized:
-        mat_ids = [b.material_id for b in quote.blinds if b.material_id is not None]
+        mat_ids = [b.material_id for b in quote.blinds if b.material_id is not None and not b.is_service_item]
         mats = list(db.scalars(select(Material).where(Material.id.in_(mat_ids))).all()) if mat_ids else []
         actor = user or db.get(UserProfile, quote.owner_user_id) or db.get(UserProfile, quote.created_by)
         assert actor is not None
@@ -300,11 +300,7 @@ def clone_quote(db: Session, quote_id: uuid.UUID, user: UserProfile) -> Quote:
     blinds_in: list[QuoteBlindIn] = []
     for b in source.blinds:
         ov_list = [
-            ClearanceOverrideIn(
-                side=o["side"],
-                applied_cm=Decimal(o["applied_cm"]),
-                reason=o["reason"],
-            )
+            ClearanceOverrideIn(side=o["side"], applied_cm=Decimal(o["applied_cm"]), reason=o["reason"])
             for o in (b.clearance_overrides or [])
         ]
         bom_items = bom_by_blind.get(b.id, [])
@@ -329,6 +325,8 @@ def clone_quote(db: Session, quote_id: uuid.UUID, user: UserProfile) -> Quote:
             QuoteBlindIn(
                 room_label=b.room_label,
                 product_id=b.product_id,
+                is_service_item=bool(b.is_service_item),
+                custom_description=b.custom_description,
                 material_id=b.material_id,
                 manual_material_override=bool(b.manual_material_override),
                 include_fabric=bool(b.include_fabric),

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from api.core.errors import AppError
 from api.models.catalog import FinalProduct, Material
 from api.models.core import BusinessSettings
+from api.models.enums import CatalogKind, MaterialType
 from api.schemas.catalog import EffectivePriceOut
 from api.schemas.quoter import QuoteBlindIn
 from api.services.fabric_layout_service import BlindLayoutResult, evaluate_single_blind_layout
@@ -56,24 +57,24 @@ def _pick_best_candidate(
 
 
 def _query_candidates(
-    db: Session, product_id: uuid.UUID, model: str | None, color_variant: str | None
+    db: Session, product_id: uuid.UUID | None, model: str | None, color_variant: str | None
 ) -> list[Material]:
     stmt = (
         select(Material)
         .options(selectinload(Material.roll_widths))
-        .where(Material.product_id == product_id, Material.is_active.is_(True))
+        .where(Material.is_active.is_(True))
     )
+    if product_id is not None:
+        stmt = stmt.where(Material.product_id == product_id)
+    else:
+        stmt = stmt.where(Material.material_type.in_([MaterialType.FABRIC, MaterialType.REPAIR]))
     candidates = list(db.scalars(stmt).all())
-    if model:
+    if model and model.strip():
         target_model = model.strip().upper()
-        matched_model = [m for m in candidates if (m.model or "").strip().upper() == target_model]
-        if matched_model:
-            candidates = matched_model
-    if color_variant:
+        candidates = [m for m in candidates if (m.model or "").strip().upper() == target_model]
+    if color_variant and color_variant.strip():
         target_color = color_variant.strip().upper()
-        matched_color = [m for m in candidates if (m.color_variant or "").strip().upper() == target_color]
-        if matched_color:
-            candidates = matched_color
+        candidates = [m for m in candidates if (m.color_variant or "").strip().upper() == target_color]
     return candidates
 
 
@@ -84,10 +85,10 @@ def resolve_blind_cloth_sku(
     all_prices: dict[uuid.UUID, EffectivePriceOut],
 ) -> tuple[Material, FinalProduct | None, BlindLayoutResult, list[Decimal]]:
     """
-    Resolve the exact Cloth Material SKU for a blind:
-    - If material_id is explicitly provided, evaluate that SKU directly (and warn if it differs from recommended).
-    - Otherwise, from (product_id, model, color_variant) + dimensions/clearances/lienzos,
-      evaluate every available width SKU and select the optimal physical cloth material.
+    Resolve the exact Cloth Material SKU for a blind or repair:
+    - Enforces strict color lock (never swaps colors to optimize width/price).
+    - Supports free catalog fabric selection on repairs (with or without product_id),
+      without reclassifying a free-form REP repair as a FinalProduct.
     """
     if blind_in.material_id is not None:
         mat = db.scalar(
@@ -95,8 +96,26 @@ def resolve_blind_cloth_sku(
         )
         if mat is None:
             raise AppError("MATERIAL_NOT_FOUND", "La tela seleccionada no existe en el catálogo.", status_code=404)
-        prod_id = blind_in.product_id or mat.product_id
-        prod = db.get(FinalProduct, prod_id) if prod_id else None
+        if blind_in.color_variant and blind_in.color_variant.strip():
+            req_color = blind_in.color_variant.strip().upper()
+            mat_color = (mat.color_variant or "").strip().upper()
+            if mat_color != req_color:
+                raise AppError(
+                    code="COLOR_MISMATCH",
+                    message=(
+                        f"El rollo seleccionado ({mat.internal_code}, color {mat.color_variant or 'N/D'}) "
+                        f"no corresponde al color elegido ({blind_in.color_variant}). "
+                        "Solo puedes cambiar el ancho dentro del mismo color."
+                    ),
+                    status_code=422,
+                )
+        if blind_in.product_id is not None:
+            prod = db.get(FinalProduct, blind_in.product_id)
+        elif blind_in.is_service_item:
+            prod = None
+        else:
+            prod = db.get(FinalProduct, mat.product_id) if mat.product_id else None
+
         widths = get_material_roll_widths(mat)
         lay = evaluate_single_blind_layout(
             material=mat,
@@ -112,10 +131,11 @@ def resolve_blind_cloth_sku(
             lienzo_override_reason=blind_in.lienzo_override_reason,
             settings=settings,
         )
-        if blind_in.manual_material_override and prod is not None:
+        if blind_in.manual_material_override:
+            sibling_prod_id = mat.product_id if (blind_in.is_service_item or prod is None) else prod.id
             candidates = _query_candidates(
                 db,
-                prod.id,
+                sibling_prod_id,
                 blind_in.model or mat.model,
                 blind_in.color_variant or mat.color_variant,
             )
@@ -134,18 +154,32 @@ def resolve_blind_cloth_sku(
                         )
         return mat, prod, lay, widths
 
-    if blind_in.product_id is None:
+    prod: FinalProduct | None = None
+    if blind_in.product_id is not None:
+        prod = db.get(FinalProduct, blind_in.product_id)
+        if prod is None:
+            raise AppError("PRODUCT_NOT_FOUND", "El producto final seleccionado no existe.", status_code=404)
+    elif not blind_in.is_service_item:
         raise AppError(
             code="PRODUCT_OR_MATERIAL_REQUIRED",
             message="Debes seleccionar un producto final o una tela específica.",
             status_code=422,
         )
 
-    prod = db.get(FinalProduct, blind_in.product_id)
-    if prod is None:
-        raise AppError("PRODUCT_NOT_FOUND", "El producto final seleccionado no existe.", status_code=404)
+    is_repair = bool(blind_in.is_service_item) or (prod is not None and prod.catalog_kind == CatalogKind.SERVICE)
+    if prod is not None:
+        candidates = _query_candidates(db, prod.id, blind_in.model, blind_in.color_variant)
+        if not candidates and is_repair and ((blind_in.model or "").strip() or (blind_in.color_variant or "").strip()):
+            candidates = _query_candidates(db, None, blind_in.model, blind_in.color_variant)
+    else:
+        if not (blind_in.model or "").strip() and not (blind_in.color_variant or "").strip():
+            raise AppError(
+                code="FABRIC_REQUIRED",
+                message="Selecciona el modelo y color de la tela para la reparación.",
+                status_code=422,
+            )
+        candidates = _query_candidates(db, None, blind_in.model, blind_in.color_variant)
 
-    candidates = _query_candidates(db, prod.id, blind_in.model, blind_in.color_variant)
     if not candidates:
         raise AppError(
             code="NO_CLOTH_SKU_FOR_SELECTION",

@@ -72,6 +72,7 @@ class VaultUserOut(BaseModel):
     last_login_at: datetime | None = None
     password_updated_at: datetime | None = None
     created_at: datetime
+    updated_at: datetime
 
 
 class VaultUserCreateRequest(BaseModel):

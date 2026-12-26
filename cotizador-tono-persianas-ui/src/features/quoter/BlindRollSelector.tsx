@@ -59,7 +59,7 @@ export function BlindRollSelector({
             <span>Rollo seleccionado</span>
             <FieldHelpButton helpKey="rollo_seleccionado" />
           </label>
-          {!readOnly && rollOptions.length > 0 ? (
+          {!readOnly && rollOptions.length > 1 ? (
             <SearchableCombobox
               value={prev.material?.id ?? ""}
               options={rollOptions}
@@ -71,12 +71,20 @@ export function BlindRollSelector({
                   manual_material_override: !isRec,
                 });
               }}
-              placeholder="Buscar rollo de tela..."
+              placeholder="Elegir ancho de rollo en este color..."
               inputClassName="text-xs py-1.5 font-mono"
             />
           ) : (
-            <div className="font-mono font-semibold text-stone-900 py-1">
-              {prev.material?.internal_code ?? "Sin rollo compatible"} ({prev.selectedRollWidthCm} cm)
+            <div className="flex flex-wrap items-center gap-1.5 py-1">
+              <span className="font-mono font-semibold text-stone-900">
+                {prev.material?.internal_code ?? "Sin rollo compatible"}
+                {prev.material ? ` (${prev.selectedRollWidthCm} cm)` : ""}
+              </span>
+              {prev.material && (
+                <span className="rounded bg-stone-200/80 px-1.5 py-0.5 text-[10px] font-medium text-stone-700">
+                  Único ancho en este color
+                </span>
+              )}
             </div>
           )}
         </div>

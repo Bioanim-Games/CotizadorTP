@@ -103,7 +103,9 @@ def post_rotate_master_password(
 
 @router.get("/audit-logs", response_model=list[VaultAuditLogOut])
 def get_vault_audit_logs(
+    target_user_id: uuid.UUID | None = None,
+    limit: int = 100,
     _session: VaultSession = Depends(require_vault_session),
     db: Session = Depends(get_db),
 ) -> list[VaultAuditLogOut]:
-    return list_vault_audit_logs(db)
+    return list_vault_audit_logs(db, limit=limit, target_user_id=target_user_id)

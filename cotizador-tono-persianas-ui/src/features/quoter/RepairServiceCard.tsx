@@ -2,8 +2,8 @@ import { AlertTriangle, Gift, Trash2, Wrench } from "lucide-react";
 import { useMemo } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
+import { listCatalogFabricColors, listCatalogFabricModelOptions } from "@/domain/clothSkuResolver";
 import type { PreviewBlindResult } from "@/domain/quoteMath";
-import { getModelColors, getProductModels } from "@/features/quoter/BlindMeasureCard";
 import { BlindRollSelector } from "@/features/quoter/BlindRollSelector";
 import type { BomTemplate, DraftBlind, FinalProduct, Material } from "@/types/domain";
 
@@ -11,6 +11,7 @@ interface RepairServiceCardProps {
   blind: DraftBlind;
   repairNumber: number;
   preview?: PreviewBlindResult;
+  allProducts: FinalProduct[];
   serviceProducts: FinalProduct[];
   materials: Material[];
   serviceTemplates: BomTemplate[];
@@ -23,6 +24,7 @@ export function RepairServiceCard({
   blind: b,
   repairNumber,
   preview: prev,
+  allProducts,
   serviceProducts,
   materials,
   serviceTemplates,
@@ -32,29 +34,44 @@ export function RepairServiceCard({
 }: RepairServiceCardProps) {
   const includeFabric = b.include_fabric !== false;
   const isCourtesy = Boolean(b.is_courtesy);
-
-  const models = useMemo(
-    () => (b.product_id ? getProductModels(materials, b.product_id) : []),
-    [materials, b.product_id],
+  const selectedService = useMemo(
+    () => (b.product_id ? serviceProducts.find((p) => p.id === b.product_id) ?? null : null),
+    [serviceProducts, b.product_id],
   );
-  const colors = useMemo(
-    () => (b.product_id ? getModelColors(materials, b.product_id, b.model) : []),
-    [materials, b.product_id, b.model],
+
+  const activeFabrics = useMemo(
+    () =>
+      materials.filter(
+        (m) => m.is_active && (m.material_type === "FABRIC" || m.material_type === "REPAIR"),
+      ),
+    [materials],
+  );
+
+  const fabricModelOptions = useMemo(
+    () => listCatalogFabricModelOptions(activeFabrics, allProducts),
+    [activeFabrics, allProducts],
+  );
+
+  const fabricColorOptions = useMemo(
+    () => listCatalogFabricColors(activeFabrics, b.model).map((c) => ({ value: c, label: c })),
+    [activeFabrics, b.model],
   );
 
   const serviceOptions = useMemo(
-    () =>
-      serviceProducts.map((p) => ({
+    () => [
+      { value: "", label: "Sin código (REP — reparación libre)", sublabel: "Descripción y tela libres" },
+      ...serviceProducts.map((p) => ({
         value: p.id,
         label: `${p.product_code} — ${p.name}`,
         sublabel: p.product_type,
       })),
+    ],
     [serviceProducts],
   );
 
   const tplOptions = useMemo(
     () => [
-      { value: "", label: "Predeterminada del servicio" },
+      { value: "", label: "Sin plantilla (insumos manuales en Paso 3)" },
       ...serviceTemplates.map((t) => ({
         value: t.id,
         label: `${t.code} — ${t.name}`,
@@ -64,41 +81,64 @@ export function RepairServiceCard({
   );
 
   function handleSelectService(productId: string) {
+    if (!productId) {
+      // Volver a reparación sin código (REP): conserva la plantilla seleccionada y la descripción del usuario
+      onUpdate({ product_id: "", is_service_item: true });
+      return;
+    }
     const prod = serviceProducts.find((p) => p.id === productId);
-    const nextModels = getProductModels(materials, productId);
-    const nextModel = nextModels[0] ?? "";
-    const nextColors = getModelColors(materials, productId, nextModel);
-    onUpdate({
+    const linkedFabrics = activeFabrics.filter((m) => m.product_id === productId);
+    const defaultFab = linkedFabrics[0] ?? null;
+
+    const patch: Partial<DraftBlind> = {
       product_id: productId,
-      model: nextModel,
-      color_variant: nextColors[0] ?? "",
-      material_id: "",
-      manual_material_override: false,
-      bom_template_id: prod?.default_bom_template_id ?? serviceTemplates[0]?.id ?? null,
-      bom_items_override: null,
       is_service_item: true,
-    });
+      bom_template_id: prod?.default_bom_template_id ?? b.bom_template_id,
+      bom_items_override: null,
+    };
+
+    if (defaultFab) {
+      patch.include_fabric = true;
+      patch.model = (defaultFab.model ?? "").trim();
+      patch.color_variant = (defaultFab.color_variant ?? "").trim();
+      patch.material_id = "";
+      patch.manual_material_override = false;
+    }
+    onUpdate(patch);
   }
 
   function handleToggleFabric(checked: boolean) {
-    const nextModels = b.product_id ? getProductModels(materials, b.product_id) : [];
-    const nextModel = b.model || nextModels[0] || "";
-    const nextColors = b.product_id ? getModelColors(materials, b.product_id, nextModel) : [];
+    if (!checked) {
+      onUpdate({
+        include_fabric: false,
+        model: "",
+        color_variant: "",
+        material_id: "",
+        manual_material_override: false,
+      });
+      return;
+    }
+    const linkedFab = b.product_id ? activeFabrics.find((m) => m.product_id === b.product_id) : null;
     onUpdate({
-      include_fabric: checked,
-      model: checked ? nextModel : "",
-      color_variant: checked ? b.color_variant || nextColors[0] || "" : "",
+      include_fabric: true,
+      model: b.model || (linkedFab?.model ?? ""),
+      color_variant: b.color_variant || (linkedFab?.color_variant ?? ""),
       material_id: "",
       manual_material_override: false,
     });
   }
+
+  const displayCode = selectedService?.product_code ?? "REP";
 
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/25 p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
           <Wrench className="h-3.5 w-3.5" />
           <span>Reparación #{repairNumber}</span>
+          <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[10px] font-mono font-bold text-amber-950">
+            {displayCode}
+          </span>
           {isCourtesy && (
             <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-[10px] font-semibold normal-case text-emerald-900">
               Cortesía ($0)
@@ -120,20 +160,21 @@ export function RepairServiceCard({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
-            <span>1. Servicio de reparación</span>
+            <span>1. Código de reparación (opcional)</span>
+            <FieldHelpButton helpKey="reparaciones_codigo" />
           </label>
           <SearchableCombobox
             disabled={readOnly}
             value={b.product_id}
             options={serviceOptions}
-            onChange={(val) => val && handleSelectService(val)}
-            placeholder="Seleccionar tipo de reparación..."
+            onChange={(val) => handleSelectService(val)}
+            placeholder="Sin código (REP — reparación libre)"
             inputClassName="py-2 text-sm bg-white"
           />
         </div>
         <div>
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
-            <span>2. Plantilla de insumos de reparación</span>
+            <span>2. Plantilla de insumos (opcional)</span>
             <FieldHelpButton helpKey="plantilla_insumos" />
           </label>
           <SearchableCombobox
@@ -141,10 +182,27 @@ export function RepairServiceCard({
             value={b.bom_template_id ?? ""}
             options={tplOptions}
             onChange={(val) => onUpdate({ bom_template_id: val || null, bom_items_override: null })}
-            placeholder="Seleccionar plantilla de reparación..."
+            placeholder="Sin plantilla (insumos manuales)"
             inputClassName="py-2 text-sm bg-white"
           />
         </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-stone-700 mb-1">
+          Descripción de la reparación
+        </label>
+        <input
+          disabled={readOnly}
+          value={b.custom_description ?? ""}
+          onChange={(e) => onUpdate({ custom_description: e.target.value })}
+          placeholder={
+            selectedService
+              ? `${selectedService.name} (deja vacío para usar este nombre o escribe el tuyo)`
+              : "Ej. Cambio de clutch y cadena, recorte de persiana, cambio de tela..."
+          }
+          className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-sm disabled:bg-stone-100"
+        />
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -155,11 +213,12 @@ export function RepairServiceCard({
           </label>
           <input
             type="number"
-            min="1"
+            min="0"
             step="0.5"
             disabled={readOnly}
-            value={b.width_cm}
-            onChange={(e) => onUpdate({ width_cm: Number(e.target.value) })}
+            value={b.width_cm > 0 ? b.width_cm : ""}
+            placeholder={includeFabric ? "Ej. 200" : "Opcional"}
+            onChange={(e) => onUpdate({ width_cm: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })}
             className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-sm font-medium disabled:bg-stone-100"
           />
         </div>
@@ -170,11 +229,12 @@ export function RepairServiceCard({
           </label>
           <input
             type="number"
-            min="1"
+            min="0"
             step="0.5"
             disabled={readOnly}
-            value={b.height_cm}
-            onChange={(e) => onUpdate({ height_cm: Number(e.target.value) })}
+            value={b.height_cm > 0 ? b.height_cm : ""}
+            placeholder={includeFabric ? "Ej. 180" : "Opcional"}
+            onChange={(e) => onUpdate({ height_cm: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })}
             className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-2 text-sm font-medium disabled:bg-stone-100"
           />
         </div>
@@ -225,15 +285,21 @@ export function RepairServiceCard({
           />
           <Gift className="h-3.5 w-3.5 text-emerald-700" />
           <span>Cortesía / Garantía ($0 al cliente)</span>
+          <FieldHelpButton helpKey="reparacion_cortesia" />
         </label>
       </div>
 
       {isCourtesy && (
         <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 space-y-1.5 text-xs text-emerald-950">
           <div>
-            En la cotización aparecerá <strong>-</strong> en Precio e Importe (<strong>$0</strong> al cliente) y se
-            conservará el costo de referencia por m² (
-            <strong>${(prev?.pricePerM2 ?? 0).toLocaleString("es-MX", { minimumFractionDigits: 2 })}/m²</strong>).
+            En la cotización aparecerá <strong>-</strong> en Precio e Importe (<strong>$0</strong> al cliente)
+            {b.width_cm > 0 && b.height_cm > 0 && (
+              <>
+                {" "}y se conservará el costo de referencia por m² (
+                <strong>${(prev?.pricePerM2 ?? 0).toLocaleString("es-MX", { minimumFractionDigits: 2 })}/m²</strong>)
+              </>
+            )}
+            .
           </div>
           {!readOnly && (
             <input
@@ -248,43 +314,49 @@ export function RepairServiceCard({
 
       {includeFabric ? (
         <div className="space-y-2.5">
-          {(models.length > 0 || colors.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Modelo de tela</label>
-                <SearchableCombobox
-                  disabled={readOnly || models.length === 0}
-                  value={b.model}
-                  options={models.map((m) => ({ value: m, label: m }))}
-                  onChange={(val) => {
-                    if (!val) return;
-                    const nextColors = getModelColors(materials, b.product_id, val);
-                    onUpdate({ model: val, color_variant: nextColors[0] ?? "", material_id: "", manual_material_override: false });
-                  }}
-                  placeholder="Estándar"
-                  inputClassName="py-1.5 text-xs bg-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Color</label>
-                <SearchableCombobox
-                  disabled={readOnly || colors.length === 0}
-                  value={b.color_variant}
-                  options={colors.map((c) => ({ value: c, label: c }))}
-                  onChange={(val) => val && onUpdate({ color_variant: val, material_id: "", manual_material_override: false })}
-                  placeholder="Único"
-                  inputClassName="py-1.5 text-xs bg-white"
-                />
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">
+                Modelo de tela (todo el catálogo)
+              </label>
+              <SearchableCombobox
+                disabled={readOnly}
+                value={b.model}
+                options={fabricModelOptions}
+                onChange={(val) => {
+                  const nextColors = val ? listCatalogFabricColors(activeFabrics, val) : [];
+                  onUpdate({
+                    model: val,
+                    color_variant: nextColors[0] ?? "",
+                    material_id: "",
+                    manual_material_override: false,
+                  });
+                }}
+                placeholder="Buscar cualquier tela del catálogo..."
+                inputClassName="py-1.5 text-xs bg-white"
+              />
             </div>
-          )}
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">Color (fijo)</label>
+              <SearchableCombobox
+                disabled={readOnly || fabricColorOptions.length === 0}
+                value={b.color_variant}
+                options={fabricColorOptions}
+                onChange={(val) =>
+                  onUpdate({ color_variant: val, material_id: "", manual_material_override: false })
+                }
+                placeholder={b.model ? "Elegir color..." : "Elige primero un modelo"}
+                inputClassName="py-1.5 text-xs bg-white"
+              />
+            </div>
+          </div>
           {prev && <BlindRollSelector blind={b} preview={prev} readOnly={readOnly} onUpdate={onUpdate} />}
         </div>
       ) : (
         <div className="rounded-lg bg-white border border-stone-200 px-3 py-2 text-xs text-stone-600 flex flex-wrap items-center justify-between gap-2">
           <span>
             <strong>Solo insumos</strong> ({prev?.bomLines.filter((l) => !l.is_blank_row).length ?? 0} cargados;
-            puedes personalizarlos en el <strong>Paso 3</strong>).
+            puedes agregar o editarlos en el <strong>Paso 3</strong>).
           </span>
           <span className="tabular-nums text-stone-800">
             Insumos: <strong>${(prev?.hardwareCost ?? 0).toFixed(2)}</strong> · Ref.:{" "}
@@ -294,12 +366,13 @@ export function RepairServiceCard({
         </div>
       )}
 
-      {prev?.validationErrors.map((err, i) => (
-        <div key={i} className="text-xs text-red-700 font-semibold flex items-center gap-1.5">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span>{err}</span>
-        </div>
-      ))}
+      {!includeFabric &&
+        prev?.validationErrors.map((err, i) => (
+          <div key={i} className="text-xs text-red-700 font-semibold flex items-center gap-1.5">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{err}</span>
+          </div>
+        ))}
     </div>
   );
 }

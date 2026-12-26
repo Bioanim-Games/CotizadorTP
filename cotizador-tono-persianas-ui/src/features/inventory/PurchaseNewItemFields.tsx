@@ -1,38 +1,28 @@
 import { Sparkles } from "lucide-react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox, type ComboboxOption } from "@/components/ui/SearchableCombobox";
+import { suggestCatalogItemCode } from "@/domain/fabricCodeBuilder";
 import { TOOL_STATUS_LIST } from "@/domain/toolStatuses";
-import type { MaterialType, PurchaseItemKind, ToolStatus } from "@/types/domain";
+import type {
+  FinalProduct,
+  MaterialType,
+  PurchaseItemKind,
+  ToolStatus,
+} from "@/types/domain";
 
-export function suggestItemCode(
-  kind: PurchaseItemKind,
-  matType: MaterialType,
-  name: string,
-  supplierCode: string,
-): string {
-  const cleanName = (name || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9\s]/g, " ")
-    .trim();
-  const words = cleanName
-    .split(/\s+/)
-    .filter((w) => w.length >= 2 && !["DE", "PARA", "CON", "EL", "LA"].includes(w));
-  const desc = (words.slice(0, 2).join("") || "ITEM").slice(0, 6);
-  const prov = (supplierCode || "GEN").toUpperCase().slice(0, 4);
-
-  if (kind === "TOOL") return `HER-${desc}-${prov}`;
-  let prefix = "ACC";
-  if (matType === "FABRIC") prefix = "TEL";
-  else if (matType === "CONSUMABLE") prefix = "CSM";
-  else if (cleanName.includes("TUBO")) prefix = "TUB";
-  else if (cleanName.includes("COFRE") || cleanName.includes("FACIA")) prefix = "COF";
-  else if (cleanName.includes("CADENA")) prefix = "CAD";
-  else if (cleanName.includes("CLUTCH")) prefix = "CLU";
-  else if (cleanName.includes("CONTRAPESO")) prefix = "CON";
-  else if (cleanName.includes("SOPORTE")) prefix = "SOP";
-  return `${prefix}-${desc}-${prov}`;
+export interface NewPurchaseItemDraft {
+  matType: MaterialType;
+  code: string;
+  name: string;
+  productId: string;
+  model: string;
+  color: string;
+  rollWidthCm: string;
+  packUnit: string;
+  packYield: string;
+  baseUnit: string;
+  toolSerial: string;
+  toolStatus: ToolStatus;
 }
 
 interface PurchaseNewItemFieldsProps {
@@ -40,25 +30,10 @@ interface PurchaseNewItemFieldsProps {
   supplier: string;
   supplierOptions: ComboboxOption[];
   matchedSupplierCode: string;
-  newMatType: MaterialType;
-  newCode: string;
-  newName: string;
-  newRollWidthCm: string;
-  newPackUnit: string;
-  newPackYield: string;
-  newBaseUnit: string;
-  newToolSerial: string;
-  newToolStatus: ToolStatus;
+  products: FinalProduct[];
+  newItem: NewPurchaseItemDraft;
   onChangeSupplier: (val: string) => void;
-  onChangeMatType: (val: MaterialType) => void;
-  onChangeCode: (val: string) => void;
-  onChangeName: (val: string) => void;
-  onChangeRollWidthCm: (val: string) => void;
-  onChangePackUnit: (val: string) => void;
-  onChangePackYield: (val: string) => void;
-  onChangeBaseUnit: (val: string) => void;
-  onChangeToolSerial: (val: string) => void;
-  onChangeToolStatus: (val: ToolStatus) => void;
+  onPatchNewItem: (patch: Partial<NewPurchaseItemDraft>) => void;
 }
 
 export function PurchaseNewItemFields({
@@ -66,26 +41,37 @@ export function PurchaseNewItemFields({
   supplier,
   supplierOptions,
   matchedSupplierCode,
-  newMatType,
-  newCode,
-  newName,
-  newRollWidthCm,
-  newPackUnit,
-  newPackYield,
-  newBaseUnit,
-  newToolSerial,
-  newToolStatus,
+  products,
+  newItem,
   onChangeSupplier,
-  onChangeMatType,
-  onChangeCode,
-  onChangeName,
-  onChangeRollWidthCm,
-  onChangePackUnit,
-  onChangePackYield,
-  onChangeBaseUnit,
-  onChangeToolSerial,
-  onChangeToolStatus,
+  onPatchNewItem,
 }: PurchaseNewItemFieldsProps) {
+  const isFabric = itemKind === "MATERIAL" && newItem.matType === "FABRIC";
+  const selectedProduct = products.find((p) => p.id === newItem.productId) ?? null;
+
+  const productOptions: ComboboxOption[] = products
+    .filter((p) => p.is_active)
+    .map((p) => ({
+      value: p.id,
+      label: `${p.product_code} — ${p.name}`,
+      sublabel: p.product_type,
+    }));
+
+  function handleSuggestCode() {
+    onPatchNewItem({
+      code: suggestCatalogItemCode({
+        kind: itemKind,
+        matType: newItem.matType,
+        name: newItem.name,
+        supplierCode: matchedSupplierCode,
+        productType: selectedProduct?.product_type ?? null,
+        model: newItem.model,
+        color: newItem.color,
+        rollWidthCm: newItem.rollWidthCm,
+      }),
+    });
+  }
+
   return (
     <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-2.5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -93,8 +79,15 @@ export function PurchaseNewItemFields({
           <div>
             <label className="block text-[11px] font-medium text-stone-700 mb-1">Tipo de material</label>
             <select
-              value={newMatType}
-              onChange={(e) => onChangeMatType(e.target.value as MaterialType)}
+              value={newItem.matType}
+              onChange={(e) => {
+                const next = e.target.value as MaterialType;
+                onPatchNewItem({
+                  matType: next,
+                  packUnit: next === "FABRIC" ? "m" : "pza",
+                  baseUnit: next === "FABRIC" ? "m" : "pza",
+                });
+              }}
               className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             >
               <option value="HARDWARE">Insumo / Herraje</option>
@@ -109,8 +102,8 @@ export function PurchaseNewItemFields({
               <FieldHelpButton helpKey="herramienta_estado" />
             </label>
             <select
-              value={newToolStatus}
-              onChange={(e) => onChangeToolStatus(e.target.value as ToolStatus)}
+              value={newItem.toolStatus}
+              onChange={(e) => onPatchNewItem({ toolStatus: e.target.value as ToolStatus })}
               className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             >
               {TOOL_STATUS_LIST.map((st) => (
@@ -142,31 +135,84 @@ export function PurchaseNewItemFields({
           <label className="block text-[11px] font-medium text-stone-700 mb-1">Nombre / Descripción</label>
           <input
             required
-            value={newName}
-            onChange={(e) => onChangeName(e.target.value)}
-            placeholder={itemKind === "TOOL" ? "Taladro percutor 18V" : "Tubo aluminio 38mm x 5.8m"}
+            value={newItem.name}
+            onChange={(e) => onPatchNewItem({ name: e.target.value })}
+            placeholder={
+              itemKind === "TOOL"
+                ? "Taladro percutor 18V"
+                : isFabric
+                  ? "Blackout Long Beach Ivory 200"
+                  : "Tubo aluminio 38mm x 5.8m"
+            }
             className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
           />
         </div>
       </div>
 
+      {isFabric && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label className="block text-[11px] font-medium text-stone-700 mb-1">
+              Producto final (opcional)
+            </label>
+            <SearchableCombobox
+              value={newItem.productId}
+              clearable
+              options={productOptions}
+              onChange={(val) => onPatchNewItem({ productId: val })}
+              placeholder="Ej. ROLT06 — ROLLER BLACKOUT"
+              inputClassName="py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-stone-700 mb-1">Modelo de tela</label>
+            <input
+              value={newItem.model}
+              onChange={(e) => onPatchNewItem({ model: e.target.value.toUpperCase() })}
+              placeholder="Ej. BLACKOUT LONG BEACH"
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs uppercase"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-stone-700 mb-1">
+              Color de la tela <span className="text-red-600">*</span>
+            </label>
+            <input
+              required
+              value={newItem.color}
+              onChange={(e) => onPatchNewItem({ color: e.target.value.toUpperCase() })}
+              placeholder="Ej. IVORY, GRIS, OXFORD..."
+              className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs uppercase"
+            />
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
         <div className="sm:col-span-2">
           <label className="flex items-center gap-1 text-[11px] font-medium text-stone-700 mb-1">
-            <span>Código ([TIPO]-[DESC]-[PROV])</span>
+            <span>
+              {isFabric ? "Código (TL-[FAM]-[MOD]-[COL]-[ANCHO])" : "Código ([TIPO]-[DESC]-[PROV])"}
+            </span>
             <FieldHelpButton helpKey="codigo_construccion" />
           </label>
           <div className="flex gap-1.5">
             <input
               required
-              value={newCode}
-              onChange={(e) => onChangeCode(e.target.value.toUpperCase())}
-              placeholder={itemKind === "TOOL" ? "HER-TALAD-MAX" : "TUB-ALU38-MAX"}
+              value={newItem.code}
+              onChange={(e) => onPatchNewItem({ code: e.target.value.toUpperCase() })}
+              placeholder={
+                itemKind === "TOOL"
+                  ? "HER-TALAD-MAX"
+                  : isFabric
+                    ? "TL-RL-BLL-IVO-200"
+                    : "TUB-ALU38-MAX"
+              }
               className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-mono uppercase"
             />
             <button
               type="button"
-              onClick={() => onChangeCode(suggestItemCode(itemKind, newMatType, newName, matchedSupplierCode))}
+              onClick={handleSuggestCode}
               className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-50"
             >
               <Sparkles className="h-3 w-3" /> Sugerir
@@ -178,12 +224,12 @@ export function PurchaseNewItemFields({
           <>
             <div>
               <label className="block text-[11px] font-medium text-stone-700 mb-1">
-                Empaque / Rendimiento ({newBaseUnit})
+                Empaque / Rendimiento ({newItem.baseUnit})
               </label>
               <div className="flex gap-1">
                 <input
-                  value={newPackUnit}
-                  onChange={(e) => onChangePackUnit(e.target.value)}
+                  value={newItem.packUnit}
+                  onChange={(e) => onPatchNewItem({ packUnit: e.target.value })}
                   placeholder="tramo"
                   className="w-1/2 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs"
                 />
@@ -191,23 +237,23 @@ export function PurchaseNewItemFields({
                   type="number"
                   step="0.01"
                   min="0.01"
-                  value={newPackYield}
-                  onChange={(e) => onChangePackYield(e.target.value)}
+                  value={newItem.packYield}
+                  onChange={(e) => onPatchNewItem({ packYield: e.target.value })}
                   placeholder="5.8"
                   className="w-1/2 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs tabular-nums"
                 />
               </div>
             </div>
-            {newMatType === "FABRIC" ? (
+            {isFabric ? (
               <div>
                 <label className="block text-[11px] font-medium text-stone-700 mb-1">Ancho de rollo (cm)</label>
                 <input
                   type="number"
                   step="1"
                   min="50"
-                  value={newRollWidthCm}
-                  onChange={(e) => onChangeRollWidthCm(e.target.value)}
-                  placeholder="Ej. 280"
+                  value={newItem.rollWidthCm}
+                  onChange={(e) => onPatchNewItem({ rollWidthCm: e.target.value })}
+                  placeholder="Ej. 250"
                   className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
                 />
               </div>
@@ -215,9 +261,9 @@ export function PurchaseNewItemFields({
               <div>
                 <label className="block text-[11px] font-medium text-stone-700 mb-1">Unidad base</label>
                 <input
-                  value={newBaseUnit}
-                  onChange={(e) => onChangeBaseUnit(e.target.value)}
-                  placeholder="pza o ml"
+                  value={newItem.baseUnit}
+                  onChange={(e) => onPatchNewItem({ baseUnit: e.target.value })}
+                  placeholder="pza o m"
                   className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -227,8 +273,8 @@ export function PurchaseNewItemFields({
           <div className="sm:col-span-2">
             <label className="block text-[11px] font-medium text-stone-700 mb-1">No. de serie (opcional)</label>
             <input
-              value={newToolSerial}
-              onChange={(e) => onChangeToolSerial(e.target.value)}
+              value={newItem.toolSerial}
+              onChange={(e) => onPatchNewItem({ toolSerial: e.target.value })}
               placeholder="SN-00123"
               className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
             />

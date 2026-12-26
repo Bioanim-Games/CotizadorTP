@@ -21,9 +21,9 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
     example: "Ejemplo: STEEL, OXFORD, KAKHY, BLANCO.",
   },
   plantilla_insumos: {
-    title: "Paquete de insumos (opcional)",
-    body: "El producto final ya incluye su paquete de insumos predeterminado. Usa este selector solo si deseas cambiar rápidamente el juego de herrajes; nunca modificará la tela ni el color que ya elegiste.",
-    example: "Ejemplo: Cambiar de 1 Lienzo Estándar a Multi-Lienzo o Day-Night.",
+    title: "Plantilla de insumos (opcional)",
+    body: "En productos finales precarga los herrajes predeterminados. En reparaciones es 100% opcional: puedes dejarla en blanco ('Sin plantilla') para agregar insumos manuales en el Paso 3, o elegir una plantilla de reparación sin alterar la tela seleccionada.",
+    example: "Ejemplo: TMP-REP-ROLLER, TMP-REPI-01 o Sin plantilla.",
   },
   ancho_medida: {
     title: "Ancho de la ventana (cm)",
@@ -41,9 +41,9 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
     example: "Ejemplo: 2 ventanas idénticas en la recámara principal.",
   },
   rollo_seleccionado: {
-    title: "Rollo de tela seleccionado",
-    body: "El sistema selecciona automáticamente el rollo más conveniente según tus medidas. Si necesitas usar otro ancho de rollo, puedes cambiarlo aquí y volver al recomendado con un clic.",
-    example: "Si eliges un rollo más angosto o más ancho, verás una advertencia sobre su impacto en lienzos y consumo.",
+    title: "Rollo de tela seleccionado (mismo color)",
+    body: "El color queda fijo y definido por el cliente. El sistema solo elige automáticamente entre los distintos anchos de rollo disponibles para ese mismo color; si existen varios anchos en ese color puedes cambiarlo aquí, pero nunca sustituirá por otro color.",
+    example: "Ejemplo: GRIS tiene 200 cm y 250 cm; IVORY solo tiene 200 cm (único ancho disponible).",
   },
   lista_insumos: {
     title: "¿Qué es la Lista de Insumos?",
@@ -69,9 +69,22 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
     body: "Un lienzo es una pieza completa de tela cortada del rollo. Siempre se cobran lienzos enteros. Si la tela es rotable y el ancho del rollo cubre el alto efectivo, el sistema la rota automáticamente (se muestra como 'Rotada'); también puedes editar la cantidad de lienzos por fila en Modo Rápido o en el Cotizador Formal para recalcular al instante.",
   },
   servicios: {
-    title: "Servicios adicionales",
-    body: "Agrega cargos de visita de instalación, fletes o reparaciones. Al añadir la primera persiana, el sistema agrega automáticamente la Visita para Instalación (VZ), pero puedes editarla o eliminarla.",
-    example: "Ejemplo: VZ — VISITA PARA INSTALACIÓN (ZONA METROPOLITANA GDL) $200.",
+    title: "Servicios y Reparaciones",
+    body: "Agrega reparaciones flexibles (comienzan en blanco con código REP, descripción libre, plantilla opcional y tela libre de todo el catálogo) o servicios fijos como la Visita para Instalación (VZ). Ambos admiten Cortesía / Garantía ($0) y no alteran el contador de PERSIANAS.",
+    example: "Ejemplos: REP (reparación libre), REPT01 (cambio de tela), VZ (Visita $200).",
+  },
+  reparaciones_codigo: {
+    title: "Código de reparación (opcional)",
+    body: "Déjalo en 'Sin código (REP)' para cualquier reparación libre con tu propia descripción. Si eliges un código de catálogo (REPT* para tela, REPI* para insumos, REPT*I* para ambos), se carga su plantilla de insumos default y su tela default si lleva; si regresas a 'Sin código (REP)', se conservan la plantilla elegida y tu descripción.",
+    example: "REP = libre · REPT* = plantilla de tela · REPI* = solo insumos · REPT*I* = tela + insumos.",
+  },
+  reparacion_cortesia: {
+    title: "Cortesía / Garantía ($0 al cliente)",
+    body: "Aplica cobro de $0 al cliente imprimiendo '-' en las columnas PRECIO e IMPORTE. Si la reparación tiene medidas (Ancho × Alto), conserva el costo de referencia por m² para trazabilidad.",
+  },
+  reparaciones_patrones: {
+    title: "Patrones de Reparaciones Libres (REP)",
+    body: "Agrupa automáticamente las reparaciones sin código (REP) guardadas en cotizaciones activas que comparten los mismos insumos, sugiriendo si conviene crear una nueva plantilla REPI* (solo insumos), REPT*I* (tela + insumos) o REPT* (tela).",
   },
   cliente_nombre: {
     title: "Nombre del cliente",
@@ -147,20 +160,20 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
   },
   modo_rapido: {
     title: "Modo Rápido",
-    body: "Estima en segundos precios aproximados por modelo con cálculo automático de lienzos, edición de lienzos por fila con recálculo inmediato, selección múltiple para pasar al Cotizador Formal y Vista Cliente a pantalla completa sin costos internos ni códigos.",
+    body: "Estima precios aproximados por modelo y color fijo (nunca cambia de color para optimizar ancho/precio). Incluye filtro de color, rotación opcional global o por fila, lienzos editables por fila, selección múltiple al Cotizador Formal y Vista Cliente a pantalla completa sin costos ni códigos internos.",
   },
   compras_registro: {
     title: "Registrar compra de material",
     body: "Cada compra se agrega como una línea histórica nueva (nunca sobrescribe compras anteriores), actualiza existencias y alimenta automáticamente la regla del precio máximo en los últimos 6 meses.",
   },
   productos_plantillas: {
-    title: "Productos Finales y Paquetes de Insumos",
-    body: "Administra los productos comerciales que aparecen al cliente (código, nombre y su plantilla de insumos por defecto) y crea o edita paquetes de insumos reutilizables.",
+    title: "Productos Finales, Servicios de Reparación y Plantillas",
+    body: "Administra por separado Productos Finales (SENT*, ROLT*, CORT*) y Servicios de Reparación (REPT*, REPI*, REPT*I*), sus paquetes de insumos reutilizables y el análisis de Patrones REP para detectar nuevas plantillas.",
   },
   prod_codigo: {
-    title: "Código del Producto Final",
-    body: "Clave comercial corta que verá el cliente en la cotización y el PDF. Si escribes o seleccionas un código existente (sin importar mayúsculas o minúsculas), se cargan sus datos para editar; si lo cambias por uno nuevo, el botón cambiará automáticamente a Crear.",
-    example: "Ejemplos: SENT02, ROLT06, VERT01.",
+    title: "Código comercial del Producto o Servicio",
+    body: "Clave corta que verá el cliente en la cotización y el PDF. Para reparaciones de catálogo usa REPT* (tela), REPI* (solo insumos) o REPT*I* (tela + insumos). Si escribes un código existente se cargan sus datos para editar; si es nuevo cambia a Crear.",
+    example: "Ejemplos: SENT02, ROLT06, REPT01, REPI01, REPT01I01.",
   },
   prod_nombre: {
     title: "Nombre del Producto Final",
@@ -187,8 +200,8 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
   },
   codigo_construccion: {
     title: "Cómo construir un código de artículo",
-    body: "Usa el formato [TIPO]-[DESC]-[PROV]: TIPO de 3 letras (TUB=Tubo, COF=Cofre, CAD=Cadena, CLU=Clutch, CON=Contrapeso, SOP=Soporte, ACC=Accesorio, HER=Herramienta, TEL=Tela), DESC de 4 a 6 letras/números sin espacios, y PROV con la clave de 3 letras del proveedor.",
-    example: "Ejemplos: TUB-ENR58-MAX, HER-TALAD18-BDM, TEL-SCREEN5-MAX.",
+    body: "Para telas usa TL-[FAM]-[MOD3]-[COL3]-[ANCHO] incluyendo siempre el color y ancho del rollo (ej. TL-RL-BLL-IVO-200). Para insumos y herramientas usa [TIPO]-[DESC]-[PROV]: TIPO de 3 letras (TUB, COF, CAD, CLU, CON, SOP, ACC, HER), DESC de 4 a 6 letras/números sin espacios y PROV con la clave del proveedor.",
+    example: "Ejemplos: TL-RL-BLL-IVO-200, TL-SH-WOO-OXF-300, TUB-ENR58-MAX, HER-TALAD18-BDM.",
   },
   compra_iva: {
     title: "Precio neto (sin IVA) y con IVA",
@@ -201,5 +214,30 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
   proveedores: {
     title: "Catálogo de Proveedores",
     body: "Define el código corto de 3 a 5 letras (ej. MAX para Maxima Distribuidora, BDM para Blind's De México). Si cambias el código de un proveedor, el sistema actualiza automáticamente los códigos vinculados y guarda el historial sin modificar cotizaciones ya vendidas.",
+  },
+  boveda_usuarios: {
+    title: "Usuarios registrados en la Bóveda",
+    body: "Al abrir la Bóveda los usuarios habilitados aparecen siempre hasta arriba. Si deshabilitas o habilitas un usuario, se queda en su posición actual para que no lo pierdas de vista; pulsa 'Ordenar' cuando desees volver a agrupar habilitados arriba y deshabilitados abajo.",
+  },
+  boveda_roles: {
+    title: "Roles y protección del Dueño",
+    body: "Dueño: control total del negocio y acceso a la Bóveda (nunca puede ser deshabilitado). Administrador: gestiona catálogo, inventario, precios y todas las cotizaciones. Operador: crea y administra únicamente sus propias cotizaciones.",
+  },
+  boveda_codigo_folio: {
+    title: "Código de operador para Folios (2–4 letras)",
+    body: "Iniciales cortas que se imprimen dentro del Folio oficial de cada cotización para identificar qué vendedor la generó (por ejemplo AP, AD, OP).",
+    example: "Ejemplo: 26TP12-2SH-AGOR54-AP-01 (AP = operador).",
+  },
+  boveda_estado_usuario: {
+    title: "Estado y seguridad de la cuenta",
+    body: "Habilitado: puede iniciar sesión normalmente. Deshabilitado: no puede iniciar sesión, pero conserva su historial de cotizaciones y puedes rehabilitarlo o editarlo en cualquier momento. Bloqueado: cuenta pausada temporalmente por intentos fallidos de contraseña.",
+  },
+  boveda_llave_maestra: {
+    title: "Llave Maestra y sesión en RAM (15 min)",
+    body: "La Llave Maestra abre esta Bóveda incluso sin haber iniciado sesión en el cotizador. Se guarda cifrada en la base de datos y la sesión dura 15 minutos solo en memoria RAM (se cierra al recargar o salir). Tras 5 intentos fallidos se bloquea 15 minutos.",
+  },
+  boveda_bitacora: {
+    title: "Bitácora de actividad y cambios",
+    body: "Registra automáticamente quién dio de alta un usuario, quién lo habilitó o deshabilitó, qué campos cambiaron (anterior → nuevo), rotaciones de Llave Maestra y accesos a la Bóveda. Pulsa 'Historial' en cualquier usuario para ver solo sus eventos.",
   },
 };

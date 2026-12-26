@@ -87,6 +87,7 @@ export function InventoryPage({ bundle, user, isOnline, onRefreshBundle }: Inven
       {subTab === "compras" && (
         <PurchasesTab
           materials={bundle?.materials ?? []}
+          products={bundle?.products ?? []}
           suppliers={suppliers}
           codeHistory={codeHistory}
           taxRate={taxRate}

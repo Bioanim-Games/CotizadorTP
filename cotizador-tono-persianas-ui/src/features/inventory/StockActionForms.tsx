@@ -1,6 +1,8 @@
+import { Sparkles } from "lucide-react";
 import type { FormEvent, RefObject } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox, type ComboboxOption } from "@/components/ui/SearchableCombobox";
+import { suggestFabricCode } from "@/domain/fabricCodeBuilder";
 import type { Material } from "@/types/domain";
 
 interface StockAdjustFormProps {
@@ -84,6 +86,8 @@ interface StockEditFormProps {
   editingMat: Material;
   editCode: string;
   editName: string;
+  editModel: string;
+  editColor: string;
   editSupplier: string;
   editRotatable: boolean;
   supplierOptions: ComboboxOption[];
@@ -91,6 +95,8 @@ interface StockEditFormProps {
   isOnline: boolean;
   onChangeCode: (val: string) => void;
   onChangeName: (val: string) => void;
+  onChangeModel: (val: string) => void;
+  onChangeColor: (val: string) => void;
   onChangeSupplier: (val: string) => void;
   onChangeRotatable: (val: boolean) => void;
   onCancel: () => void;
@@ -102,6 +108,8 @@ export function StockEditForm({
   editingMat,
   editCode,
   editName,
+  editModel,
+  editColor,
   editSupplier,
   editRotatable,
   supplierOptions,
@@ -109,11 +117,14 @@ export function StockEditForm({
   isOnline,
   onChangeCode,
   onChangeName,
+  onChangeModel,
+  onChangeColor,
   onChangeSupplier,
   onChangeRotatable,
   onCancel,
   onSubmit,
 }: StockEditFormProps) {
+  const isFabric = editingMat.material_type === "FABRIC" || editingMat.material_type === "REPAIR";
   return (
     <form
       ref={formRef}
@@ -131,15 +142,37 @@ export function StockEditForm({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div>
           <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
-            <span>Código ([TIPO]-[DESC]-[PROV])</span>
+            <span>{isFabric ? "Código (TL-[FAM]-[MOD]-[COL]-[ANCHO])" : "Código ([TIPO]-[DESC]-[PROV])"}</span>
             <FieldHelpButton helpKey="codigo_construccion" />
           </label>
-          <input
-            required
-            value={editCode}
-            onChange={(e) => onChangeCode(e.target.value.toUpperCase())}
-            className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs font-mono"
-          />
+          <div className="flex gap-1.5">
+            <input
+              required
+              value={editCode}
+              onChange={(e) => onChangeCode(e.target.value.toUpperCase())}
+              className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs font-mono"
+            />
+            {isFabric && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeCode(
+                    suggestFabricCode({
+                      familyOrProductType: editingMat.product_type,
+                      model: editModel,
+                      color: editColor,
+                      rollWidthCm: editingMat.roll_width_cm,
+                      fallbackName: editName,
+                    }),
+                  )
+                }
+                title="Sugerir código de tela con color y ancho"
+                className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+              >
+                <Sparkles className="h-3 w-3" /> TL
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <label className="block text-xs font-medium text-stone-700 mb-1">Nombre descriptivo</label>
@@ -165,16 +198,38 @@ export function StockEditForm({
         </div>
       </div>
 
-      {(editingMat.material_type === "FABRIC" || editingMat.material_type === "REPAIR") && (
-        <label className="flex items-center gap-2 text-xs text-stone-800 bg-stone-50 border border-stone-200 rounded-lg px-3 py-2">
-          <input
-            type="checkbox"
-            checked={editRotatable}
-            onChange={(e) => onChangeRotatable(e.target.checked)}
-          />
-          <span className="font-medium">Permite rotación vertical de tela (Rotable)</span>
-          <FieldHelpButton helpKey="tela_rotable" />
-        </label>
+      {isFabric && (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">Modelo de tela</label>
+              <input
+                value={editModel}
+                onChange={(e) => onChangeModel(e.target.value.toUpperCase())}
+                placeholder="Ej. BLACKOUT LONG BEACH"
+                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-stone-700 mb-1">Color de tela</label>
+              <input
+                value={editColor}
+                onChange={(e) => onChangeColor(e.target.value.toUpperCase())}
+                placeholder="Ej. IVORY, GRIS, OXFORD..."
+                className="w-full rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs uppercase"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-stone-800 bg-stone-50 border border-stone-200 rounded-lg px-3 py-2">
+            <input
+              type="checkbox"
+              checked={editRotatable}
+              onChange={(e) => onChangeRotatable(e.target.checked)}
+            />
+            <span className="font-medium">Permite rotación vertical de tela (Rotable)</span>
+            <FieldHelpButton helpKey="tela_rotable" />
+          </label>
+        </div>
       )}
 
       <button

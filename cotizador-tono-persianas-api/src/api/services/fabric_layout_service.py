@@ -234,13 +234,24 @@ def evaluate_no_fabric_layout(
     lienzo_override_reason: str | None,
     settings: BusinessSettings,
 ) -> BlindLayoutResult:
-    """Layout helper for insumo-only repairs (include_fabric=False): preserves dimensions for BOM & $/m2."""
-    c_top, c_bottom, c_left, c_right, rec_ov, audit_events = validate_and_resolve_clearances(
-        top, bottom, left, right, clearance_overrides, settings
-    )
+    """Layout helper for insumo-only repairs (include_fabric=False); supports optional 0×0 dimensions."""
     tube = Decimal(settings.tube_allowance_cm)
-    eff_width = width_cm + c_left + c_right
-    eff_drop = height_cm + c_top + c_bottom + tube
+    has_dimensions = width_cm > 0 or height_cm > 0
+    if has_dimensions:
+        c_top, c_bottom, c_left, c_right, rec_ov, audit_events = validate_and_resolve_clearances(
+            top, bottom, left, right, clearance_overrides, settings
+        )
+        eff_width = width_cm + c_left + c_right if width_cm > 0 else Decimal("0")
+        eff_drop = height_cm + c_top + c_bottom + tube if height_cm > 0 else Decimal("0")
+    else:
+        c_top = Decimal(settings.default_clearance_top_cm)
+        c_bottom = Decimal(settings.default_clearance_bottom_cm)
+        c_left = Decimal(settings.default_clearance_left_cm)
+        c_right = Decimal(settings.default_clearance_right_cm)
+        rec_ov = []
+        audit_events = []
+        eff_width = Decimal("0")
+        eff_drop = Decimal("0")
     applied_lienzos = manual_lienzos if manual_lienzos is not None and manual_lienzos >= 1 else 1
     return BlindLayoutResult(
         material_id=None,

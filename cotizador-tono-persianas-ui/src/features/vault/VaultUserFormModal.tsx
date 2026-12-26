@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { vaultApiClient } from "@/services/vaultApiClient";
 import type { UserRole, VaultUser } from "@/types/domain";
 
@@ -28,6 +29,8 @@ export function VaultUserFormModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isOwnerProtected = editingUser?.role === "owner" || role === "owner";
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -49,7 +52,7 @@ export function VaultUserFormModal({
           email: email.trim(),
           role,
           operator_code: operatorCode.trim().toUpperCase(),
-          is_active: isActive,
+          is_active: isOwnerProtected ? true : isActive,
           new_password: password || undefined,
           must_change_password: mustChangePassword,
         });
@@ -122,10 +125,17 @@ export function VaultUserFormModal({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Rol</label>
+              <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
+                <span>Rol</span>
+                <FieldHelpButton helpKey="boveda_roles" />
+              </label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  setRole(nextRole);
+                  if (nextRole === "owner") setIsActive(true);
+                }}
                 className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm bg-white"
               >
                 <option value="owner">Dueño</option>
@@ -134,8 +144,9 @@ export function VaultUserFormModal({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">
-                Código folio (2–4 letras)
+              <label className="flex items-center gap-1 text-xs font-medium text-stone-700 mb-1">
+                <span>Código folio (2–4 letras)</span>
+                <FieldHelpButton helpKey="boveda_codigo_folio" />
               </label>
               <input
                 required
@@ -175,16 +186,22 @@ export function VaultUserFormModal({
               />
               <span>Pedir cambio de contraseña en su próximo inicio de sesión (Etapa 2)</span>
             </label>
-            {editingUser && (
-              <label className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isActive}
-                  onChange={(e) => setIsActive(e.target.checked)}
-                />
-                <span>Cuenta activa</span>
-              </label>
-            )}
+            {editingUser &&
+              (isOwnerProtected ? (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  El usuario con rol <strong>Dueño</strong> siempre permanece <strong>habilitado</strong> y no
+                  puede deshabilitarse.
+                </div>
+              ) : (
+                <label className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                  />
+                  <span>Usuario habilitado</span>
+                </label>
+              ))}
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

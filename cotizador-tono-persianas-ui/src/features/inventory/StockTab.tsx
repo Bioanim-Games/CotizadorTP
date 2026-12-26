@@ -36,6 +36,8 @@ export function StockTab({
   const [editingMat, setEditingMat] = useState<Material | null>(null);
   const [editCode, setEditCode] = useState("");
   const [editName, setEditName] = useState("");
+  const [editModel, setEditModel] = useState("");
+  const [editColor, setEditColor] = useState("");
   const [editSupplier, setEditSupplier] = useState("");
   const [editRotatable, setEditRotatable] = useState(false);
 
@@ -78,6 +80,8 @@ export function StockTab({
     setEditingMat(m);
     setEditCode(m.internal_code);
     setEditName(m.name);
+    setEditModel(m.model ?? "");
+    setEditColor(m.color_variant ?? "");
     setEditSupplier(m.supplier_name ?? "");
     setEditRotatable(Boolean(m.is_rotatable));
     setMsg(null);
@@ -126,6 +130,8 @@ export function StockTab({
       };
       if (editingMat.material_type === "FABRIC" || editingMat.material_type === "REPAIR") {
         payload.is_rotatable = editRotatable;
+        payload.model = editModel.trim().toUpperCase() || null;
+        payload.color_variant = editColor.trim().toUpperCase() || null;
       }
       await apiClient.updateMaterial(editingMat.id, payload);
       setMsg(`Material ${editCode.trim().toUpperCase()} actualizado.`);
@@ -213,6 +219,8 @@ export function StockTab({
           editingMat={editingMat}
           editCode={editCode}
           editName={editName}
+          editModel={editModel}
+          editColor={editColor}
           editSupplier={editSupplier}
           editRotatable={editRotatable}
           supplierOptions={supplierOptions}
@@ -220,6 +228,8 @@ export function StockTab({
           isOnline={isOnline}
           onChangeCode={setEditCode}
           onChangeName={setEditName}
+          onChangeModel={setEditModel}
+          onChangeColor={setEditColor}
           onChangeSupplier={setEditSupplier}
           onChangeRotatable={setEditRotatable}
           onCancel={() => setEditingMat(null)}

@@ -4,7 +4,8 @@ import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
 import { BomTemplatesTableSection } from "@/features/inventory/BomTemplatesTableSection";
 import { FinalProductsCatalogSections } from "@/features/inventory/FinalProductsTableSection";
-import { TemplateEditorModal } from "@/features/inventory/TemplateEditorModal";
+import { RepairPatternsSection } from "@/features/inventory/RepairPatternsSection";
+import { TemplateEditorModal, type TemplateInitialDraft } from "@/features/inventory/TemplateEditorModal";
 import { apiClient } from "@/services/apiClient";
 import type { BomTemplate, CatalogKind, FinalProduct, SyncBundle } from "@/types/domain";
 
@@ -42,17 +43,12 @@ export function ProductsAndTemplatesTab({
   const [prodCatId, setProdCatId] = useState("");
   const [prodTplId, setProdTplId] = useState("");
 
-  const realProducts = useMemo(
-    () => products.filter((p) => (p.catalog_kind ?? "PRODUCT") !== "SERVICE"),
-    [products],
-  );
-  const repairServices = useMemo(
-    () => products.filter((p) => p.catalog_kind === "SERVICE"),
-    [products],
-  );
+  const serviceCount = products.filter((p) => p.catalog_kind === "SERVICE").length;
+  const realCount = products.length - serviceCount;
 
   const [tplModalOpen, setTplModalOpen] = useState(false);
   const [editingTpl, setEditingTpl] = useState<BomTemplate | null>(null);
+  const [tplInitialDraft, setTplInitialDraft] = useState<TemplateInitialDraft | null>(null);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -221,7 +217,7 @@ export function ProductsAndTemplatesTab({
       <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-stone-900 flex items-center gap-1.5">
-            <Package className="h-4 w-4" /> Productos Finales ({realProducts.length}) y Servicios de Reparación ({repairServices.length})
+            <Package className="h-4 w-4" /> Productos Finales ({realCount}) y Servicios de Reparación ({serviceCount})
           </h3>
           {editingProd && (
             <button
@@ -272,7 +268,7 @@ export function ProductsAndTemplatesTab({
               customValuePrefix="Crear nuevo código:"
               onRawInputChange={(raw) => handleCodeInputChange(raw)}
               onChange={(val) => handleCodeInputChange(val)}
-              placeholder={prodKind === "SERVICE" ? "Ej. REPT07..." : "Ej. SENT05..."}
+              placeholder={prodKind === "SERVICE" ? "Ej. REPT07 / REPI01..." : "Ej. SENT05..."}
               inputClassName="text-xs font-mono uppercase py-1.5"
             />
           </div>
@@ -361,23 +357,38 @@ export function ProductsAndTemplatesTab({
         isOnline={isOnline}
         onCreateNew={() => {
           setEditingTpl(null);
+          setTplInitialDraft(null);
           setTplModalOpen(true);
         }}
         onEdit={(t) => {
           setEditingTpl(t);
+          setTplInitialDraft(null);
           setTplModalOpen(true);
         }}
         onDelete={(t) => void handleDeleteTemplate(t)}
       />
 
+      <RepairPatternsSection
+        isOnline={isOnline}
+        onCreateTemplateFromPattern={(draft) => {
+          setEditingTpl(null);
+          setTplInitialDraft(draft);
+          setTplModalOpen(true);
+        }}
+      />
+
       {tplModalOpen && (
         <TemplateEditorModal
-          key={editingTpl?.id ?? "new"}
+          key={editingTpl?.id ?? tplInitialDraft?.code ?? "new"}
           open={tplModalOpen}
           editing={editingTpl}
+          initialDraft={tplInitialDraft}
           categories={categories}
           hardwareMaterials={hardwareMaterials}
-          onClose={() => setTplModalOpen(false)}
+          onClose={() => {
+            setTplModalOpen(false);
+            setTplInitialDraft(null);
+          }}
           onSaved={async (okMsg) => {
             setMsg(okMsg);
             await onRefresh();

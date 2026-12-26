@@ -37,8 +37,20 @@ def _compute_rule_qty(rule: BomCalcRule, factor: Decimal, layout: BlindLayoutRes
     if rule == BomCalcRule.PER_BLIND or rule == BomCalcRule.FIXED:
         qty = factor
     elif rule == BomCalcRule.PER_LINEAR_METER_WIDTH:
+        if layout.width_cm <= 0:
+            raise AppError(
+                code="REPAIR_DIMENSIONS_REQUIRED",
+                message="La plantilla de insumos seleccionada requiere capturar Ancho (cm) mayor a 0.",
+                status_code=422,
+            )
         qty = (layout.effective_width_cm / Decimal("100")) * factor
     elif rule == BomCalcRule.PER_LINEAR_METER_HEIGHT:
+        if layout.height_cm <= 0:
+            raise AppError(
+                code="REPAIR_DIMENSIONS_REQUIRED",
+                message="La plantilla de insumos seleccionada requiere capturar Alto (cm) mayor a 0.",
+                status_code=422,
+            )
         qty = (layout.effective_drop_cm / Decimal("100")) * factor
     elif rule == BomCalcRule.PER_LIENZO:
         qty = Decimal(layout.applied_lienzos) * factor

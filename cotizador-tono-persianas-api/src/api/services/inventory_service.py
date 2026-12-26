@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from api.core.errors import AppError
 from api.models.catalog import (
+    FinalProduct,
     InventoryMovement,
     Material,
     MaterialRollWidth,
@@ -16,7 +17,13 @@ from api.models.catalog import (
     ToolCustodyLog,
 )
 from api.models.core import UserProfile
-from api.models.enums import PurchaseItemKind, StockMovementType, ToolCustodyAction, ToolStatus
+from api.models.enums import (
+    MaterialType,
+    PurchaseItemKind,
+    StockMovementType,
+    ToolCustodyAction,
+    ToolStatus,
+)
 from api.schemas.catalog import (
     InventoryMovementCreate,
     PurchaseCreate,
@@ -113,11 +120,23 @@ def register_purchase(db: Session, payload: PurchaseCreate, user: UserProfile) -
             )
     elif payload.new_material is not None:
         nm = payload.new_material
+        if nm.material_type == MaterialType.FABRIC and not (nm.color_variant or "").strip():
+            raise AppError(
+                code="COLOR_REQUIRED",
+                message="Para registrar una tela nueva debes especificar su color.",
+                status_code=422,
+            )
+        linked_prod = db.get(FinalProduct, nm.product_id) if nm.product_id else None
         m_code = nm.internal_code.strip().upper()
         material = Material(
             internal_code=m_code,
             name=nm.name.strip(),
             material_type=nm.material_type,
+            product_id=linked_prod.id if linked_prod else None,
+            fabric_category_id=linked_prod.fabric_category_id if linked_prod else None,
+            product_type=linked_prod.product_type if linked_prod else None,
+            model=(nm.model or "").strip().upper() or None,
+            color_variant=(nm.color_variant or "").strip().upper() or None,
             supplier_name=supplier_clean,
             pack_unit_of_measure=nm.pack_unit_of_measure.strip() or "pza",
             pack_yield=nm.pack_yield,

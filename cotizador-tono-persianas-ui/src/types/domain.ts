@@ -78,6 +78,7 @@ export interface VaultUser {
   last_login_at: string | null;
   password_updated_at: string | null;
   created_at: string;
+  updated_at?: string;
 }
 
 export interface VaultAuditLog {

@@ -14,7 +14,7 @@ from api.models.catalog import FinalProduct, Material
 from api.models.core import PaymentInstallmentPlan
 from api.models.enums import CatalogKind, DiscountType, MaterialType, OverrideTargetType
 from api.schemas.quoter import QuoteUpsertIn
-from api.services.bom_service import ResolvedBomLine, resolve_bom_for_blind
+from api.services.bom_service import resolve_bom_for_blind
 from api.services.cloth_sku_resolver import resolve_blind_cloth_sku
 from api.services.fabric_layout_service import (
     BlindLayoutResult,
@@ -22,6 +22,11 @@ from api.services.fabric_layout_service import (
     optimize_multi_blind_layouts,
 )
 from api.services.pricing_service import get_effective_prices_map
+from api.services.quote_display import (
+    bom_line_to_dict,
+    format_client_product_name,  # noqa: F401 (re-exported)
+    resolve_blind_display_fields,
+)
 from api.services.seed_service import ensure_default_settings
 
 CROCKFORD_B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -36,28 +41,6 @@ def generate_folio_base(now: datetime | None = None) -> tuple[str, int]:
     dt = now or datetime.now(timezone.utc)
     uniq = "".join(secrets.choice(CROCKFORD_B32) for _ in range(4))
     return f"{dt.year % 100:02d}TP{dt.month:02d}-{uniq}", dt.year
-
-
-def format_client_product_name(
-    base_name: str,
-    model: str | None = None,
-    color_variant: str | None = None,
-) -> str:
-    """Format client-facing product label cleanly without repeating overlapping model/color words."""
-    clean_base = " ".join((base_name or "").strip().split())
-    result = clean_base
-    upper_res = result.upper()
-
-    mod = " ".join((model or "").strip().split())
-    if mod and mod.upper() not in upper_res and mod.upper() not in {"ESTANDAR", "ESTÁNDAR"}:
-        result = f"{result} {mod}" if result else mod
-        upper_res = result.upper()
-
-    col = " ".join((color_variant or "").strip().split())
-    if col and col.upper() not in upper_res and col.upper() not in {"ESTANDAR", "ESTÁNDAR", "UNICO", "ÚNICO"}:
-        result = f"{result} {col}" if result else col
-
-    return result
 
 
 def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime | None = None) -> dict[str, Any]:
@@ -97,12 +80,25 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
     roll_widths_by_mat: dict[uuid.UUID, list[Decimal]] = {}
     for b in payload.blinds:
         if b.include_fabric:
+            if Decimal(b.width_cm) <= 0 or Decimal(b.height_cm) <= 0:
+                raise AppError(
+                    code="INVALID_DIMENSIONS",
+                    message="Debes capturar Ancho y Alto mayores a 0 cm cuando la partida incluye tela.",
+                    status_code=422,
+                )
             mat, prod, lay, widths = resolve_blind_cloth_sku(db, b, settings, all_prices)
             resolved_items.append((mat, prod))
             roll_widths_by_mat[mat.id] = widths
             layouts.append(lay)
         else:
             prod = db.get(FinalProduct, b.product_id) if b.product_id else None
+            is_srv_pre = bool(b.is_service_item) or (prod is not None and prod.catalog_kind == CatalogKind.SERVICE) or prod is None
+            if not is_srv_pre and (Decimal(b.width_cm) <= 0 or Decimal(b.height_cm) <= 0):
+                raise AppError(
+                    code="INVALID_DIMENSIONS",
+                    message="Debes capturar Ancho y Alto mayores a 0 cm.",
+                    status_code=422,
+                )
             lay = evaluate_no_fabric_layout(
                 width_cm=Decimal(b.width_cm),
                 height_cm=Decimal(b.height_cm),
@@ -144,15 +140,35 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
         if fabric_price and fabric_price.sibling_size_suggestion:
             warnings.append(fabric_price.sibling_size_suggestion.suggestion_message)
 
-        effective_tpl_id = b_in.bom_template_id or (prod.default_bom_template_id if prod else None)
-        cat_id = (mat.fabric_category_id if mat else None) or (prod.fabric_category_id if prod else None)
+        is_service_blind = (
+            bool(b_in.is_service_item)
+            or (prod is not None and prod.catalog_kind == CatalogKind.SERVICE)
+            or (mat is not None and mat.material_type == MaterialType.REPAIR)
+            or (not b_in.include_fabric and prod is None)
+        )
+
+        if is_service_blind:
+            if "bom_template_id" in b_in.model_fields_set:
+                effective_tpl_id = b_in.bom_template_id
+            else:
+                effective_tpl_id = prod.default_bom_template_id if prod else None
+            cat_id = None
+        else:
+            effective_tpl_id = b_in.bom_template_id or (prod.default_bom_template_id if prod else None)
+            cat_id = (mat.fabric_category_id if mat else None) or (prod.fabric_category_id if prod else None)
+
         tpl_id, bom_lines, bom_diverged = resolve_bom_for_blind(
             db, lay, cat_id, effective_tpl_id, b_in.bom_items_override, all_prices
         )
-        if not b_in.include_fabric and len(bom_lines) == 0:
+        if (
+            not b_in.include_fabric
+            and len(bom_lines) == 0
+            and b_in.manual_unit_net_price is None
+            and not b_in.is_courtesy
+        ):
             raise AppError(
                 code="REPAIR_REQUIRES_FABRIC_OR_INSUMO",
-                message="Una reparación debe incluir tela o al menos 1 insumo.",
+                message="Una reparación debe incluir tela, al menos 1 insumo, un precio manual o estar marcada como cortesía.",
                 status_code=422,
             )
         if any(line.stale_price_warning for line in bom_lines):
@@ -211,33 +227,28 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
             else Decimal("0.00")
         )
 
-        is_service_blind = (
-            (prod is not None and prod.catalog_kind == CatalogKind.SERVICE)
-            or (mat is not None and mat.material_type == MaterialType.REPAIR)
-            or (not b_in.include_fabric and prod is None)
-        )
         if not is_service_blind:
             total_blinds_count += b_in.quantity
         blinds_subtotal += line_total_net
 
-        base_label = prod.name if prod else (mat.name if mat else "SERVICIO DE REPARACIÓN")
-        client_label = format_client_product_name(
-            base_label,
-            (b_in.model or (mat.model if mat else None)) if b_in.include_fabric else None,
-            (b_in.color_variant or (mat.color_variant if mat else None)) if b_in.include_fabric else None,
+        prod_code, internal_code, client_label = resolve_blind_display_fields(
+            b_in, prod, mat, is_service_blind
         )
+        custom_desc_clean = (b_in.custom_description or "").strip() or None
 
         calculated_blinds.append(
             {
                 "sort_order": idx,
                 "room_label": b_in.room_label,
                 "product_id": str(prod.id) if prod else None,
-                "product_code_snapshot": prod.product_code if prod else (mat.internal_code if mat else "SERVICIO"),
+                "product_code_snapshot": prod_code,
                 "material_id": str(mat.id) if mat else None,
                 "manual_material_override": bool(b_in.manual_material_override),
+                "is_service_item": bool(is_service_blind),
+                "custom_description": custom_desc_clean,
                 "include_fabric": bool(b_in.include_fabric),
                 "is_courtesy": bool(b_in.is_courtesy),
-                "internal_code_snapshot": mat.internal_code if mat else (prod.product_code if prod else "SERVICIO"),
+                "internal_code_snapshot": internal_code,
                 "fabric_name_snapshot": client_label,
                 "width_cm": str(lay.width_cm),
                 "height_cm": str(lay.height_cm),
@@ -267,7 +278,7 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
                 "line_total_net": str(line_total_net),
                 "price_per_m2": str(price_per_m2),
                 "warnings": warnings,
-                "bom_items": [_bom_line_to_dict(line) for line in bom_lines],
+                "bom_items": [bom_line_to_dict(line) for line in bom_lines],
             }
         )
 
@@ -373,21 +384,4 @@ def calculate_quote_preview(db: Session, payload: QuoteUpsertIn, as_of: datetime
             "default_observations": settings.default_observations,
             "promo_banner_config": settings.promo_banner_config,
         },
-    }
-
-
-def _bom_line_to_dict(line: ResolvedBomLine) -> dict[str, Any]:
-    return {
-        "material_id": str(line.material_id) if line.material_id else None,
-        "is_custom_item": line.is_custom_item,
-        "internal_code_snapshot": line.internal_code_snapshot,
-        "material_name_snapshot": line.material_name_snapshot,
-        "quantity": str(line.quantity),
-        "unit_of_measure": line.unit_of_measure,
-        "unit_price_snapshot": str(line.unit_price_snapshot),
-        "manual_unit_price": str(line.manual_unit_price) if line.manual_unit_price is not None else None,
-        "stale_price_warning": line.stale_price_warning,
-        "line_cost": str(line.line_cost),
-        "is_manual_edit": line.is_manual_edit,
-        "override_reason": line.override_reason,
     }

@@ -2,19 +2,22 @@ import { PlusCircle } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
 import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
-import { PurchaseNewItemFields } from "@/features/inventory/PurchaseNewItemFields";
+import {
+  PurchaseNewItemFields,
+  type NewPurchaseItemDraft,
+} from "@/features/inventory/PurchaseNewItemFields";
 import { apiClient } from "@/services/apiClient";
 import type {
+  FinalProduct,
   Material,
-  MaterialType,
   PurchaseItemKind,
   Supplier,
   ToolItem,
-  ToolStatus,
 } from "@/types/domain";
 
 interface PurchaseCreateFormProps {
   materials: Material[];
+  products: FinalProduct[];
   tools: ToolItem[];
   suppliers: Supplier[];
   taxRate: number;
@@ -22,8 +25,24 @@ interface PurchaseCreateFormProps {
   onCreated: (message: string) => Promise<void>;
 }
 
+const EMPTY_NEW_ITEM: NewPurchaseItemDraft = {
+  matType: "HARDWARE",
+  code: "",
+  name: "",
+  productId: "",
+  model: "",
+  color: "",
+  rollWidthCm: "",
+  packUnit: "pza",
+  packYield: "1",
+  baseUnit: "pza",
+  toolSerial: "",
+  toolStatus: "FUNCTIONAL",
+};
+
 export function PurchaseCreateForm({
   materials,
+  products,
   tools,
   suppliers,
   taxRate,
@@ -32,19 +51,9 @@ export function PurchaseCreateForm({
 }: PurchaseCreateFormProps) {
   const [itemKind, setItemKind] = useState<PurchaseItemKind>("MATERIAL");
   const [mode, setMode] = useState<"EXISTING" | "NEW">("EXISTING");
-
   const [materialId, setMaterialId] = useState("");
   const [toolId, setToolId] = useState("");
-
-  const [newMatType, setNewMatType] = useState<MaterialType>("HARDWARE");
-  const [newCode, setNewCode] = useState("");
-  const [newName, setNewName] = useState("");
-  const [newRollWidthCm, setNewRollWidthCm] = useState("");
-  const [newPackUnit, setNewPackUnit] = useState("pza");
-  const [newPackYield, setNewPackYield] = useState("1");
-  const [newBaseUnit, setNewBaseUnit] = useState("pza");
-  const [newToolSerial, setNewToolSerial] = useState("");
-  const [newToolStatus, setNewToolStatus] = useState<ToolStatus>("FUNCTIONAL");
+  const [newItem, setNewItem] = useState<NewPurchaseItemDraft>(EMPTY_NEW_ITEM);
 
   const [supplier, setSupplier] = useState("");
   const [qty, setQty] = useState("1");
@@ -109,6 +118,9 @@ export function PurchaseCreateForm({
     setPriceSinIva(raw.trim() === "" || Number.isNaN(num) ? "" : (num / taxFactor).toFixed(2));
   }
 
+  const newFabricValid =
+    itemKind !== "MATERIAL" || newItem.matType !== "FABRIC" || newItem.color.trim().length > 0;
+
   const canSubmit =
     isOnline &&
     !saving &&
@@ -118,7 +130,7 @@ export function PurchaseCreateForm({
       ? itemKind === "MATERIAL"
         ? Boolean(materialId)
         : Boolean(toolId)
-      : newCode.trim().length > 0 && newName.trim().length > 0);
+      : newItem.code.trim().length > 0 && newItem.name.trim().length > 0 && newFabricValid);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -139,22 +151,23 @@ export function PurchaseCreateForm({
         if (itemKind === "MATERIAL") payload.material_id = materialId;
         else payload.tool_id = toolId;
       } else if (itemKind === "MATERIAL") {
-        payload.inline_material = {
-          internal_code: newCode.trim().toUpperCase(),
-          name: newName.trim(),
-          material_type: newMatType,
-          pack_unit_of_measure: newPackUnit.trim() || "pza",
-          pack_yield: Number(newPackYield) || 1,
-          base_unit_of_measure: newBaseUnit.trim() || "pza",
-          roll_width_cm: newMatType === "FABRIC" && newRollWidthCm ? Number(newRollWidthCm) : null,
-          supplier_name: supplier.trim(),
+        payload.new_material = {
+          internal_code: newItem.code.trim().toUpperCase(),
+          name: newItem.name.trim(),
+          material_type: newItem.matType,
+          product_id: newItem.matType === "FABRIC" && newItem.productId ? newItem.productId : null,
+          model: newItem.matType === "FABRIC" ? newItem.model.trim().toUpperCase() || null : null,
+          color_variant: newItem.matType === "FABRIC" ? newItem.color.trim().toUpperCase() || null : null,
+          pack_unit_of_measure: newItem.packUnit.trim() || "pza",
+          pack_yield: Number(newItem.packYield) || 1,
+          base_unit_of_measure: newItem.baseUnit.trim() || "pza",
+          roll_width_cm: newItem.matType === "FABRIC" && newItem.rollWidthCm ? Number(newItem.rollWidthCm) : null,
         };
       } else {
-        payload.inline_tool = {
-          code: newCode.trim().toUpperCase(),
-          name: newName.trim(),
-          serial_number: newToolSerial.trim() || null,
-          status: newToolStatus,
+        payload.new_tool = {
+          code: newItem.code.trim().toUpperCase(),
+          name: newItem.name.trim(),
+          serial_number: newItem.toolSerial.trim() || null,
           condition_notes: notes.trim() || null,
         };
       }
@@ -165,10 +178,12 @@ export function PurchaseCreateForm({
       setInvoiceRef("");
       setNotes("");
       if (mode === "NEW") {
-        setNewCode("");
-        setNewName("");
-        setNewRollWidthCm("");
-        setNewToolSerial("");
+        setNewItem((prev) => ({
+          ...EMPTY_NEW_ITEM,
+          matType: prev.matType,
+          packUnit: prev.matType === "FABRIC" ? "m" : "pza",
+          baseUnit: prev.matType === "FABRIC" ? "m" : "pza",
+        }));
       }
       await onCreated(
         itemKind === "TOOL"
@@ -290,29 +305,10 @@ export function PurchaseCreateForm({
           supplier={supplier}
           supplierOptions={supplierOptions}
           matchedSupplierCode={matchedSupplierCode}
-          newMatType={newMatType}
-          newCode={newCode}
-          newName={newName}
-          newRollWidthCm={newRollWidthCm}
-          newPackUnit={newPackUnit}
-          newPackYield={newPackYield}
-          newBaseUnit={newBaseUnit}
-          newToolSerial={newToolSerial}
-          newToolStatus={newToolStatus}
+          products={products}
+          newItem={newItem}
           onChangeSupplier={setSupplier}
-          onChangeMatType={(next) => {
-            setNewMatType(next);
-            setNewPackUnit(next === "FABRIC" ? "ml" : "pza");
-            setNewBaseUnit(next === "FABRIC" ? "ml" : "pza");
-          }}
-          onChangeCode={setNewCode}
-          onChangeName={setNewName}
-          onChangeRollWidthCm={setNewRollWidthCm}
-          onChangePackUnit={setNewPackUnit}
-          onChangePackYield={setNewPackYield}
-          onChangeBaseUnit={setNewBaseUnit}
-          onChangeToolSerial={setNewToolSerial}
-          onChangeToolStatus={setNewToolStatus}
+          onPatchNewItem={(patch) => setNewItem((prev) => ({ ...prev, ...patch }))}
         />
       )}
 

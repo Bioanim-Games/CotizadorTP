@@ -1,21 +1,22 @@
 import { AlertTriangle, ArrowRight, Eye, Minus, Plus, RotateCcw, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { quickQuoteVariantKey } from "@/domain/fabricCodeBuilder";
 import type { QuickQuoteResult, QuickQuoteVariant } from "@/types/domain";
 
 interface QuickQuoteVariantsTableProps {
   result: QuickQuoteResult;
   productCode?: string | null;
   productName?: string | null;
-  selectedModels: Set<string>;
-  manualLienzosByModel: Record<string, number>;
+  selectedKeys: Set<string>;
+  manualLienzosByKey: Record<string, number>;
   allowRotation: boolean;
   globalRotationBusy: boolean;
-  recalculatingModels: Set<string>;
-  onToggleModel: (model: string) => void;
+  recalculatingKeys: Set<string>;
+  onToggleKey: (variantKey: string) => void;
   onToggleAll: () => void;
   onToggleGlobalRotation: (nextAllow: boolean) => void;
-  onToggleRowRotation: (model: string, nextAllow: boolean) => void;
-  onChangeRowLienzos: (model: string, nextLienzos: number | null) => void;
+  onToggleRowRotation: (variant: QuickQuoteVariant, nextAllow: boolean) => void;
+  onChangeRowLienzos: (variant: QuickQuoteVariant, nextLienzos: number | null) => void;
   onOpenClientModal: () => void;
   onConvertSelected: () => void;
   onConvertSingle: (variant: QuickQuoteVariant) => void;
@@ -34,12 +35,12 @@ export function QuickQuoteVariantsTable({
   result,
   productCode,
   productName,
-  selectedModels,
-  manualLienzosByModel,
+  selectedKeys,
+  manualLienzosByKey,
   allowRotation,
   globalRotationBusy,
-  recalculatingModels,
-  onToggleModel,
+  recalculatingKeys,
+  onToggleKey,
   onToggleAll,
   onToggleGlobalRotation,
   onToggleRowRotation,
@@ -52,7 +53,7 @@ export function QuickQuoteVariantsTable({
   const selectAllRef = useRef<HTMLInputElement | null>(null);
 
   const totalCount = result.variants.length;
-  const selectedCount = result.variants.filter((v) => selectedModels.has(v.model)).length;
+  const selectedCount = result.variants.filter((v) => selectedKeys.has(quickQuoteVariantKey(v))).length;
   const allSelected = totalCount > 0 && selectedCount === totalCount;
   const someSelected = selectedCount > 0 && selectedCount < totalCount;
   const anyCanRotate = result.variants.some((v) => Boolean(v.can_rotate));
@@ -63,25 +64,26 @@ export function QuickQuoteVariantsTable({
     }
   }, [someSelected]);
 
-  function clearDraftInput(model: string) {
+  function clearDraftInput(vKey: string) {
     setDraftInputs((prev) => {
-      if (!(model in prev)) return prev;
+      if (!(vKey in prev)) return prev;
       const next = { ...prev };
-      delete next[model];
+      delete next[vKey];
       return next;
     });
   }
 
-  function commitDraftInput(model: string, currentLienzos: number) {
-    const raw = draftInputs[model];
-    clearDraftInput(model);
+  function commitDraftInput(variant: QuickQuoteVariant, currentLienzos: number) {
+    const vKey = quickQuoteVariantKey(variant);
+    const raw = draftInputs[vKey];
+    clearDraftInput(vKey);
     if (raw === undefined) return;
     const trimmed = raw.trim();
     if (!trimmed) return;
     const parsed = Number(trimmed);
     if (!Number.isInteger(parsed) || parsed < 1) return;
     if (parsed !== currentLienzos) {
-      onChangeRowLienzos(model, parsed);
+      onChangeRowLienzos(variant, parsed);
     }
   }
 
@@ -161,7 +163,7 @@ export function QuickQuoteVariantsTable({
                   className="h-4 w-4 rounded border-stone-300 accent-stone-900 cursor-pointer align-middle"
                 />
               </th>
-              <th className="py-2.5 px-3 min-w-[240px]">Modelo / Tela</th>
+              <th className="py-2.5 px-3 min-w-[240px]">Modelo / Color / Tela</th>
               <th className="py-2.5 px-2 w-32 text-right">Rollo / Lienzos</th>
               <th className="py-2.5 px-2.5 w-32 text-right">Costo int.</th>
               <th className="py-2.5 px-2.5 w-32 text-right">Estimado c/{result.tax_label}</th>
@@ -171,19 +173,20 @@ export function QuickQuoteVariantsTable({
           </thead>
           <tbody className="divide-y divide-stone-100">
             {result.variants.map((v, i) => {
+              const vKey = quickQuoteVariantKey(v);
               const rollCm = Number(v.roll_width_cm);
               const rollLabel = Number.isFinite(rollCm) && rollCm > 0 ? `${(rollCm / 100).toFixed(2)} m` : "—";
               const lienzosCount = v.applied_lienzos ?? 1;
-              const isManualEdited = manualLienzosByModel[v.model] !== undefined;
+              const isManualEdited = manualLienzosByKey[vKey] !== undefined;
               const canToggleRot = Boolean(v.can_rotate) && !isManualEdited;
               const isRotated = Boolean(v.is_rotated) && !isManualEdited;
-              const isBusy = globalRotationBusy || recalculatingModels.has(v.model);
-              const isChecked = selectedModels.has(v.model);
-              const inputValue = draftInputs[v.model] ?? String(lienzosCount);
+              const isBusy = globalRotationBusy || recalculatingKeys.has(vKey);
+              const isChecked = selectedKeys.has(vKey);
+              const inputValue = draftInputs[vKey] ?? String(lienzosCount);
 
               return (
                 <tr
-                  key={`${v.model}-${i}`}
+                  key={`${vKey}-${i}`}
                   className={`hover:bg-stone-50/80 transition ${
                     isChecked ? "bg-stone-50" : ""
                   } ${isBusy ? "opacity-60" : ""}`}
@@ -192,8 +195,8 @@ export function QuickQuoteVariantsTable({
                     <input
                       type="checkbox"
                       checked={isChecked}
-                      onChange={() => onToggleModel(v.model)}
-                      aria-label={`Seleccionar ${v.model}`}
+                      onChange={() => onToggleKey(vKey)}
+                      aria-label={`Seleccionar ${v.model} ${v.color_variant ?? ""}`}
                       className="h-4 w-4 rounded border-stone-300 accent-stone-900 cursor-pointer align-middle"
                     />
                   </td>
@@ -205,6 +208,11 @@ export function QuickQuoteVariantsTable({
                         </span>
                       )}
                       <span className="font-semibold text-stone-900">{v.model}</span>
+                      {v.color_variant && (
+                        <span className="rounded bg-stone-100 border border-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">
+                          {v.color_variant}
+                        </span>
+                      )}
                       {v.stale_price_warning && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] rounded bg-red-50 border border-red-200 px-1.5 py-0.5 text-red-700 font-semibold whitespace-nowrap">
                           <AlertTriangle className="h-2.5 w-2.5" /> &gt;6m sin compra
@@ -212,9 +220,7 @@ export function QuickQuoteVariantsTable({
                       )}
                     </div>
                     <div className="text-[11px] text-stone-500 mt-0.5 leading-snug">
-                      {[productName, v.color_variant ? `Ref: ${v.color_variant}` : null, v.fabric_sku]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {[productName, v.fabric_sku].filter(Boolean).join(" · ")}
                     </div>
                   </td>
                   <td className="py-2.5 px-2 align-middle text-right tabular-nums text-stone-700">
@@ -225,10 +231,10 @@ export function QuickQuoteVariantsTable({
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => onToggleRowRotation(v.model, !isRotated)}
+                            onClick={() => onToggleRowRotation(v, !isRotated)}
                             title={
                               isRotated
-                                ? "Rotación activa en este modelo (clic para desactivar)"
+                                ? "Rotación activa en este color (clic para desactivar)"
                                 : "Esta tela permite rotación vertical (clic para activar)"
                             }
                             className={`inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition disabled:opacity-40 ${
@@ -248,10 +254,10 @@ export function QuickQuoteVariantsTable({
                           type="button"
                           disabled={isBusy || lienzosCount <= 1}
                           onClick={() => {
-                            clearDraftInput(v.model);
-                            onChangeRowLienzos(v.model, Math.max(1, lienzosCount - 1));
+                            clearDraftInput(vKey);
+                            onChangeRowLienzos(v, Math.max(1, lienzosCount - 1));
                           }}
-                          aria-label={`Restar lienzo a ${v.model}`}
+                          aria-label={`Restar lienzo a ${v.model} ${v.color_variant ?? ""}`}
                           className="h-5 w-5 inline-flex items-center justify-center rounded border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40"
                         >
                           <Minus className="h-2.5 w-2.5" />
@@ -263,16 +269,16 @@ export function QuickQuoteVariantsTable({
                           disabled={isBusy}
                           value={inputValue}
                           onChange={(e) =>
-                            setDraftInputs((prev) => ({ ...prev, [v.model]: e.target.value }))
+                            setDraftInputs((prev) => ({ ...prev, [vKey]: e.target.value }))
                           }
-                          onBlur={() => commitDraftInput(v.model, lienzosCount)}
+                          onBlur={() => commitDraftInput(v, lienzosCount)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
                               e.preventDefault();
-                              commitDraftInput(v.model, lienzosCount);
+                              commitDraftInput(v, lienzosCount);
                             }
                           }}
-                          aria-label={`Lienzos para ${v.model}`}
+                          aria-label={`Lienzos para ${v.model} ${v.color_variant ?? ""}`}
                           className={`w-9 h-5 rounded border text-center text-[11px] font-semibold tabular-nums ${
                             isManualEdited
                               ? "border-amber-400 bg-amber-50 text-amber-950"
@@ -283,10 +289,10 @@ export function QuickQuoteVariantsTable({
                           type="button"
                           disabled={isBusy}
                           onClick={() => {
-                            clearDraftInput(v.model);
-                            onChangeRowLienzos(v.model, lienzosCount + 1);
+                            clearDraftInput(vKey);
+                            onChangeRowLienzos(v, lienzosCount + 1);
                           }}
-                          aria-label={`Sumar lienzo a ${v.model}`}
+                          aria-label={`Sumar lienzo a ${v.model} ${v.color_variant ?? ""}`}
                           className="h-5 w-5 inline-flex items-center justify-center rounded border border-stone-300 bg-white hover:bg-stone-100 disabled:opacity-40"
                         >
                           <Plus className="h-2.5 w-2.5" />
@@ -304,8 +310,8 @@ export function QuickQuoteVariantsTable({
                           type="button"
                           disabled={isBusy}
                           onClick={() => {
-                            clearDraftInput(v.model);
-                            onChangeRowLienzos(v.model, null);
+                            clearDraftInput(vKey);
+                            onChangeRowLienzos(v, null);
                           }}
                           className="inline-flex items-center gap-0.5 text-[10px] font-medium text-amber-800 hover:text-amber-950 underline"
                         >

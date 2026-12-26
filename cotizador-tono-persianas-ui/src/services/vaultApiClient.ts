@@ -121,6 +121,8 @@ export const vaultApiClient = {
       vaultToken,
     }),
 
-  listAuditLogs: (vaultToken: string) =>
-    vaultRequest<VaultAuditLog[]>("/api/v1/vault/audit-logs", { vaultToken }),
+  listAuditLogs: (vaultToken: string, targetUserId?: string | null) => {
+    const qs = targetUserId ? `?target_user_id=${encodeURIComponent(targetUserId)}` : "";
+    return vaultRequest<VaultAuditLog[]>(`/api/v1/vault/audit-logs${qs}`, { vaultToken });
+  },
 };

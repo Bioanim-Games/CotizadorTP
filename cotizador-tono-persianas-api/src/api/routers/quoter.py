@@ -24,8 +24,10 @@ from api.schemas.quoter import (
     QuoteTransitionRequest,
     QuoteUpsertIn,
     QuoteYearlyStatsOut,
+    RepairPatternsResponseOut,
 )
 from api.services.bom_service import create_bom_template, delete_bom_template, update_bom_template
+from api.services.repair_patterns_service import analyze_rep_repair_patterns
 from api.services.pdf_service import (
     generate_and_archive_server_pdf,
     read_latest_archived_pdf,
@@ -79,6 +81,14 @@ def patch_template(
     db: Session = Depends(get_db),
 ) -> BomTemplate:
     return update_bom_template(db, template_id, payload)
+
+
+@router.get("/bom-templates/repair-patterns", response_model=RepairPatternsResponseOut)
+def get_repair_patterns(
+    _user: UserProfile = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RepairPatternsResponseOut:
+    return analyze_rep_repair_patterns(db)
 
 
 @router.delete("/bom-templates/{template_id}")

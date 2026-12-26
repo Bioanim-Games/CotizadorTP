@@ -1,3 +1,4 @@
+import { quickQuoteVariantKey } from "@/domain/fabricCodeBuilder";
 import { estimateQuickQuoteOffline } from "@/domain/quickQuoteOffline";
 import type { QuickQuoteTransferPayload } from "@/domain/quickQuoteTransfer";
 import { apiClient } from "@/services/apiClient";
@@ -8,6 +9,19 @@ import type {
   QuickQuoteVariant,
   SyncBundle,
 } from "@/types/domain";
+
+export interface EstimateSnapshotMeta {
+  widthCm: number;
+  heightCm: number;
+  productId: string | null;
+  categoryId: string | null;
+  productCode: string | null;
+  productName: string;
+  modelFilter: string | null;
+  colorFilter: string | null;
+  bomTemplateId: string | null;
+  bomOverride: BomOverrideInput[] | null;
+}
 
 export function listAvailableQuickQuoteModels(
   materials: Material[],
@@ -22,6 +36,24 @@ export function listAvailableQuickQuoteModels(
     modelSet.add((m.model || m.name || "ESTÁNDAR").trim());
   }
   return Array.from(modelSet).sort((a, b) => a.localeCompare(b));
+}
+
+export function listAvailableQuickQuoteColors(
+  materials: Material[],
+  activeProductId: string | null,
+  activeCategoryId: string | null,
+  selectedModel: string,
+): string[] {
+  const targetModel = selectedModel.trim().toUpperCase();
+  const colorSet = new Set<string>();
+  for (const m of materials) {
+    if (m.material_type !== "FABRIC" && m.material_type !== "REPAIR") continue;
+    if (activeProductId && m.product_id !== activeProductId) continue;
+    if (!activeProductId && activeCategoryId && m.fabric_category_id !== activeCategoryId) continue;
+    if (targetModel && (m.model || m.name || "").trim().toUpperCase() !== targetModel) continue;
+    if (m.color_variant?.trim()) colorSet.add(m.color_variant.trim());
+  }
+  return Array.from(colorSet).sort((a, b) => a.localeCompare(b));
 }
 
 export function parseQuickQuoteSelection(sel: string): {
@@ -42,8 +74,8 @@ export function buildTransferPayloadFromVariants(params: {
   fallbackCategoryId: string | null;
   fallbackBomTemplateId: string | null;
   fallbackBomOverride: BomOverrideInput[] | null;
-  manualLienzosByModel: Record<string, number>;
-  rowRotationByModel: Record<string, boolean>;
+  manualLienzosByKey: Record<string, number>;
+  rowRotationByKey: Record<string, boolean>;
   allowRotation: boolean;
 }): QuickQuoteTransferPayload {
   const {
@@ -55,8 +87,8 @@ export function buildTransferPayloadFromVariants(params: {
     fallbackCategoryId,
     fallbackBomTemplateId,
     fallbackBomOverride,
-    manualLienzosByModel,
-    rowRotationByModel,
+    manualLienzosByKey,
+    rowRotationByKey,
     allowRotation,
   } = params;
   return {
@@ -67,8 +99,9 @@ export function buildTransferPayloadFromVariants(params: {
     bomTemplateId: meta ? meta.bomTemplateId : fallbackBomTemplateId,
     bomItemsOverride: meta ? meta.bomOverride : fallbackBomOverride,
     items: variants.map((v) => {
-      const explicitManual = manualLienzosByModel[v.model];
-      const rowRotDisabled = !(rowRotationByModel[v.model] ?? allowRotation);
+      const vKey = quickQuoteVariantKey(v);
+      const explicitManual = manualLienzosByKey[vKey];
+      const rowRotDisabled = !(rowRotationByKey[vKey] ?? allowRotation);
       const applied = v.applied_lienzos ?? 1;
       const resolvedManual =
         explicitManual !== undefined
@@ -84,17 +117,6 @@ export function buildTransferPayloadFromVariants(params: {
       };
     }),
   };
-}
-
-export interface EstimateSnapshotMeta {
-  widthCm: number;
-  heightCm: number;
-  productId: string | null;
-  categoryId: string | null;
-  productCode: string | null;
-  productName: string;
-  bomTemplateId: string | null;
-  bomOverride: BomOverrideInput[] | null;
 }
 
 export function cleanOverrideForApi(bomOverride: BomOverrideInput[] | null) {
@@ -117,8 +139,9 @@ export function mergeUpdatedVariantIntoResult(
   updatedVariant: QuickQuoteVariant,
   incomingWarnings: string[],
 ): QuickQuoteResult {
+  const targetKey = quickQuoteVariantKey(updatedVariant);
   const nextVariants = prev.variants.map((v) =>
-    v.model === updatedVariant.model ? updatedVariant : v,
+    quickQuoteVariantKey(v) === targetKey ? updatedVariant : v,
   );
   const totals = nextVariants.map((v) => Number(v.unit_total_with_tax));
   const hasStale = nextVariants.some((v) => v.stale_price_warning);
@@ -156,6 +179,7 @@ export async function executeQuickQuoteEstimate(params: {
   productId: string | null;
   categoryId: string | null;
   modelFilter: string | null;
+  colorFilter?: string | null;
   manualLienzos: number | null;
   allowRotation?: boolean;
   bomTemplateId: string | null;
@@ -169,6 +193,7 @@ export async function executeQuickQuoteEstimate(params: {
     productId,
     categoryId,
     modelFilter,
+    colorFilter = null,
     manualLienzos,
     allowRotation = true,
     bomTemplateId,
@@ -183,6 +208,7 @@ export async function executeQuickQuoteEstimate(params: {
       productId,
       categoryId,
       modelFilter,
+      colorFilter,
       manualLienzos,
       allowRotation,
       bomTemplateId,
@@ -190,9 +216,7 @@ export async function executeQuickQuoteEstimate(params: {
       bundle,
     });
 
-  if (!isOnline) {
-    return runOffline();
-  }
+  if (!isOnline) return runOffline();
 
   try {
     return await apiClient.estimateQuickQuote({
@@ -201,6 +225,7 @@ export async function executeQuickQuoteEstimate(params: {
       product_id: productId ?? undefined,
       fabric_category_id: categoryId ?? undefined,
       model: modelFilter || undefined,
+      color_variant: colorFilter || undefined,
       manual_lienzos: manualLienzos,
       allow_rotation: allowRotation,
       bom_template_id: bomTemplateId,
@@ -213,4 +238,31 @@ export async function executeQuickQuoteEstimate(params: {
       throw err;
     }
   }
+}
+
+export function estimateFromSnapshotMeta(
+  meta: EstimateSnapshotMeta,
+  opts: {
+    isOnline: boolean;
+    bundle: SyncBundle | null;
+    modelFilter?: string | null;
+    colorFilter?: string | null;
+    manualLienzos?: number | null;
+    allowRotation?: boolean;
+  },
+): Promise<QuickQuoteResult> {
+  return executeQuickQuoteEstimate({
+    isOnline: opts.isOnline,
+    widthCm: meta.widthCm,
+    heightCm: meta.heightCm,
+    productId: meta.productId,
+    categoryId: meta.categoryId,
+    modelFilter: opts.modelFilter !== undefined ? opts.modelFilter : meta.modelFilter,
+    colorFilter: opts.colorFilter !== undefined ? opts.colorFilter : meta.colorFilter,
+    manualLienzos: opts.manualLienzos ?? null,
+    allowRotation: opts.allowRotation ?? true,
+    bomTemplateId: meta.bomTemplateId,
+    bomOverride: meta.bomOverride,
+    bundle: opts.bundle,
+  });
 }

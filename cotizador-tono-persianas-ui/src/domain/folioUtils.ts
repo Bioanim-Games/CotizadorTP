@@ -111,7 +111,7 @@ export function buildOfflineMeaningfulFolio(
   const folioBlindsCount =
     preview.totalBlindsCount || draft.blinds.reduce((s, b) => s + b.quantity, 0);
   const prodToken = classifyProductToken(
-    preview.blinds.map((b) => b.material),
+    preview.blinds.filter((b) => !b.isServiceItem).map((b) => b.material),
     folioBlindsCount,
     draft.service_items.length,
   );
@@ -226,11 +226,13 @@ export function serverQuoteToDraft(
   const products = bundle?.products ?? [];
   const blinds: DraftBlind[] = (sq.blinds ?? []).map((b) => {
     const mat = b.material_id ? materials.find((m) => m.id === b.material_id) : undefined;
-    const prodId = b.product_id ?? mat?.product_id ?? "";
-    const prod = prodId ? products.find((p) => p.id === prodId) : undefined;
+    const explicitProd = b.product_id ? products.find((p) => p.id === b.product_id) : undefined;
     const includeFabric = b.include_fabric !== false && Boolean(b.material_id);
     const isServiceItem =
-      prod?.catalog_kind === "SERVICE" || mat?.material_type === "REPAIR" || !includeFabric;
+      b.is_service_item !== undefined
+        ? Boolean(b.is_service_item)
+        : explicitProd?.catalog_kind === "SERVICE" || mat?.material_type === "REPAIR" || !includeFabric;
+    const prodId = b.product_id ?? (isServiceItem ? "" : mat?.product_id ?? "");
     const blindBoms = (sq.bom_items ?? []).filter((bi) => bi.quote_blind_id === b.id);
     const hasManualBom = blindBoms.some(
       (bi) => bi.is_manual_edit || bi.is_custom_item || bi.manual_unit_price != null,
@@ -239,6 +241,7 @@ export function serverQuoteToDraft(
       localBlindId: b.id,
       room_label: b.room_label ?? "",
       product_id: prodId,
+      custom_description: b.custom_description ?? "",
       model: mat?.model ?? "",
       color_variant: mat?.color_variant ?? "",
       material_id: b.material_id ?? "",

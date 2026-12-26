@@ -20,7 +20,12 @@ import type {
 } from "@/types/domain";
 
 export type { PreviewBomLine };
-export { formatClientProductName, paginateClientRows, round2 } from "@/domain/bomPreviewMath";
+export {
+  buildClientQuoteRows,
+  formatClientProductName,
+  paginateClientRows,
+  round2,
+} from "@/domain/bomPreviewMath";
 
 const ES_DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const ES_MONTHS = [
@@ -105,25 +110,42 @@ export function computeSingleBlindPreview(
   const warnings: string[] = [];
   const validationErrors: string[] = [];
 
-  const sideChecks: Array<["top" | "bottom" | "left" | "right", number, number, string]> = [
-    ["top", blind.clearance_top_cm, defTop, "superior"],
-    ["bottom", blind.clearance_bottom_cm, defBot, "inferior"],
-    ["left", blind.clearance_left_cm, defLeft, "izquierdo"],
-    ["right", blind.clearance_right_cm, defRight, "derecho"],
-  ];
-  for (const [side, val, defVal, label] of sideChecks) {
-    if (val < defVal) {
-      const ov = blind.clearance_overrides.find((o) => o.side === side);
-      if (!ov || ov.reason.trim().length < 3) {
-        validationErrors.push(`Falta motivo para holgura ${label} (${val} cm < ${defVal} cm).`);
+  const includeFabric = blind.include_fabric !== false;
+  const isCourtesy = Boolean(blind.is_courtesy);
+  const preProduct = blind.product_id
+    ? (bundle?.products ?? []).find((p) => p.id === blind.product_id) ?? null
+    : null;
+  const isServicePre =
+    Boolean(blind.is_service_item) ||
+    preProduct?.catalog_kind === "SERVICE" ||
+    (!includeFabric && !preProduct);
+  const hasDims = blind.width_cm > 0 || blind.height_cm > 0;
+
+  if (!isServicePre || includeFabric || hasDims) {
+    const sideChecks: Array<["top" | "bottom" | "left" | "right", number, number, string]> = [
+      ["top", blind.clearance_top_cm, defTop, "superior"],
+      ["bottom", blind.clearance_bottom_cm, defBot, "inferior"],
+      ["left", blind.clearance_left_cm, defLeft, "izquierdo"],
+      ["right", blind.clearance_right_cm, defRight, "derecho"],
+    ];
+    for (const [side, val, defVal, label] of sideChecks) {
+      if (val < defVal) {
+        const ov = blind.clearance_overrides.find((o) => o.side === side);
+        if (!ov || ov.reason.trim().length < 3) {
+          validationErrors.push(`Falta motivo para holgura ${label} (${val} cm < ${defVal} cm).`);
+        }
       }
     }
   }
 
-  const effectiveWidthCm = blind.width_cm + blind.clearance_left_cm + blind.clearance_right_cm;
-  const effectiveDropCm = blind.height_cm + blind.clearance_top_cm + blind.clearance_bottom_cm + tube;
-  const includeFabric = blind.include_fabric !== false;
-  const isCourtesy = Boolean(blind.is_courtesy);
+  if ((!isServicePre || includeFabric) && (blind.width_cm <= 0 || blind.height_cm <= 0)) {
+    validationErrors.push("Captura Ancho y Alto mayores a 0 cm.");
+  }
+
+  const effectiveWidthCm =
+    blind.width_cm > 0 ? blind.width_cm + blind.clearance_left_cm + blind.clearance_right_cm : 0;
+  const effectiveDropCm =
+    blind.height_cm > 0 ? blind.height_cm + blind.clearance_top_cm + blind.clearance_bottom_cm + tube : 0;
 
   let product: FinalProduct | null = null;
   let mat: Material | null = null;
@@ -176,7 +198,26 @@ export function computeSingleBlindPreview(
     ? { ...rawSibling, suggestion_message: stripLeadingEmoji(rawSibling.suggestion_message) || rawSibling.suggestion_message }
     : null;
 
-  const tpl = resolveTemplateForBlind(bundle?.bom_templates ?? [], product, mat, blind.bom_template_id);
+  const isServiceItem =
+    Boolean(blind.is_service_item) ||
+    product?.catalog_kind === "SERVICE" ||
+    mat?.material_type === "REPAIR" ||
+    (!includeFabric && !product);
+
+  const tpl = resolveTemplateForBlind(
+    bundle?.bom_templates ?? [],
+    product,
+    mat,
+    blind.bom_template_id,
+    isServiceItem,
+  );
+  if (tpl && !blind.bom_items_override) {
+    const needsWidth = tpl.items.some((it) => it.calc_rule === "PER_LINEAR_METER_WIDTH");
+    const needsHeight = tpl.items.some((it) => it.calc_rule === "PER_LINEAR_METER_HEIGHT");
+    if ((needsWidth && blind.width_cm <= 0) || (needsHeight && blind.height_cm <= 0)) {
+      validationErrors.push("La plantilla de insumos seleccionada requiere capturar Ancho y Alto (cm).");
+    }
+  }
   const { bomLines, bomDiverged } = resolvePreviewBomLines({
     blind,
     materials,
@@ -186,15 +227,17 @@ export function computeSingleBlindPreview(
     appliedLienzos,
   });
 
-  if (!includeFabric && bomLines.filter((l) => !l.is_blank_row).length === 0) {
-    validationErrors.push("Una reparación debe incluir tela o al menos 1 insumo.");
+  if (includeFabric && !mat) {
+    validationErrors.push("Selecciona una tela (modelo y color) disponible en el catálogo.");
   }
-
-  const isServiceItem =
-    Boolean(blind.is_service_item) ||
-    product?.catalog_kind === "SERVICE" ||
-    mat?.material_type === "REPAIR" ||
-    (!includeFabric && !product);
+  if (
+    !includeFabric &&
+    bomLines.filter((l) => !l.is_blank_row).length === 0 &&
+    blind.manual_unit_net_price === null &&
+    !isCourtesy
+  ) {
+    validationErrors.push("Agrega tela, elige una plantilla de insumos o añade al menos 1 insumo en el Paso 3.");
+  }
 
   const fabricCost = includeFabric ? round2(fabricLinearMeters * fabricUnitPrice) : 0;
   const hardwareCost = round2(bomLines.reduce((acc, l) => acc + l.line_cost, 0));
@@ -205,14 +248,15 @@ export function computeSingleBlindPreview(
       ? round2(blind.manual_unit_net_price)
       : calculatedUnitNetPrice;
   const lineTotalNet = round2(unitNetPrice * blind.quantity);
-  const areaM2 = (blind.width_cm / 100) * (blind.height_cm / 100);
+  const areaM2 =
+    blind.width_cm > 0 && blind.height_cm > 0 ? (blind.width_cm / 100) * (blind.height_cm / 100) : 0;
   const refUnitForM2 = isCourtesy ? calculatedUnitNetPrice : unitNetPrice;
   const pricePerM2 = areaM2 > 0 ? round2(refUnitForM2 / areaM2) : 0;
 
   return {
     localBlindId: blind.localBlindId,
     product,
-    productCodeSnapshot: product?.product_code ?? mat?.internal_code ?? (isServiceItem ? "SERVICIO" : "---"),
+    productCodeSnapshot: product?.product_code ?? (isServiceItem ? "REP" : mat?.internal_code ?? "---"),
     isServiceItem,
     includeFabric,
     isCourtesy,

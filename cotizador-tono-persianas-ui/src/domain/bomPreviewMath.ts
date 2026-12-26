@@ -1,4 +1,10 @@
-import type { BomTemplate, DraftBlind, FinalProduct, Material } from "@/types/domain";
+import type {
+  BomTemplate,
+  DraftBlind,
+  DraftServiceItem,
+  FinalProduct,
+  Material,
+} from "@/types/domain";
 
 export interface PreviewBomLine {
   localLineId: string;
@@ -148,13 +154,79 @@ export function paginateClientRows(rows: ClientQuoteRow[]): PaginatedClientPage[
   });
 }
 
+export interface ClientRowBlindSource {
+  localBlindId: string;
+  product: FinalProduct | null;
+  productCodeSnapshot: string;
+  isServiceItem: boolean;
+  includeFabric: boolean;
+  isCourtesy: boolean;
+  material: Material | null;
+  appliedLienzos: number;
+  unitNetPrice: number;
+  lineTotalNet: number;
+  pricePerM2: number;
+}
+
+export function buildClientQuoteRows(
+  draftBlinds: DraftBlind[],
+  previewBlinds: ClientRowBlindSource[],
+  serviceItems: DraftServiceItem[],
+): ClientQuoteRow[] {
+  return [
+    ...previewBlinds.map((b, i) => {
+      const src = draftBlinds[i];
+      const customDesc = (src.custom_description ?? "").trim();
+      const baseTitle =
+        customDesc ||
+        b.product?.name ||
+        (b.isServiceItem ? "SERVICIO DE REPARACIÓN" : b.material?.name ?? "PERSIANA");
+      const title = b.includeFabric
+        ? formatClientProductName(
+            baseTitle,
+            src.model || b.material?.model,
+            src.color_variant || b.material?.color_variant,
+          )
+        : customDesc || formatClientProductName(baseTitle, null, null);
+      const hasDims = src.width_cm > 0 && src.height_cm > 0;
+      const roomPart = src.room_label ? ` (${src.room_label})` : "";
+      const lienzoWord = b.appliedLienzos === 1 ? "LIENZO" : "LIENZOS";
+      const description = hasDims
+        ? `${title}   ${b.appliedLienzos} ${lienzoWord}   ${(src.width_cm / 100).toFixed(2)}m X ${(src.height_cm / 100).toFixed(2)}m${roomPart}`
+        : `${title}${roomPart}`;
+      return {
+        key: b.localBlindId,
+        code: b.productCodeSnapshot,
+        description,
+        quantityDisplay: String(src.quantity),
+        unitPrice: b.unitNetPrice,
+        lineTotal: b.lineTotalNet,
+        pricePerM2: hasDims ? b.pricePerM2 : null,
+        isCourtesy: b.isCourtesy,
+      };
+    }),
+    ...serviceItems.map((s) => ({
+      key: s.localServiceId,
+      code: s.code_snapshot,
+      description: s.description,
+      quantityDisplay: String(s.quantity),
+      unitPrice: s.unit_price,
+      lineTotal: s.is_courtesy ? 0 : s.quantity * s.unit_price,
+      pricePerM2: null,
+      isCourtesy: Boolean(s.is_courtesy),
+    })),
+  ];
+}
+
 export function resolveTemplateForBlind(
   templates: BomTemplate[],
   product: FinalProduct | null,
   mat: Material | null,
   explicitId: string | null,
+  isServiceItem = false,
 ): BomTemplate | null {
   if (explicitId) return templates.find((t) => t.id === explicitId) ?? null;
+  if (isServiceItem) return null;
   if (product?.default_bom_template_id) {
     const found = templates.find((t) => t.id === product.default_bom_template_id);
     if (found) return found;

@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { FieldHelpButton } from "@/components/ui/FieldHelpButton";
+import { quickQuoteVariantKey } from "@/domain/fabricCodeBuilder";
 import { buildQuickQuotePreviewBom } from "@/domain/quickQuoteOffline";
 import type { QuickQuoteTransferPayload } from "@/domain/quickQuoteTransfer";
 import {
   buildTransferPayloadFromVariants,
-  executeQuickQuoteEstimate,
+  estimateFromSnapshotMeta,
+  listAvailableQuickQuoteColors,
   listAvailableQuickQuoteModels,
   mergeUpdatedVariantIntoResult,
   parseQuickQuoteSelection,
@@ -59,15 +61,16 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
   const [heightCm, setHeightCm] = useState("180");
   const [selection, setSelection] = useState(defaultSelection);
   const [selectedModel, setSelectedModel] = useState("");
+  const [selectedColor, setSelectedColor] = useState("");
   const [bomTemplateId, setBomTemplateId] = useState<string | null>(null);
   const [bomOverride, setBomOverride] = useState<BomOverrideInput[] | null>(null);
   const [result, setResult] = useState<QuickQuoteResult | null>(null);
   const [estimateMeta, setEstimateMeta] = useState<EstimateSnapshotMeta | null>(null);
-  const [selectedModels, setSelectedModels] = useState<Set<string>>(() => new Set());
-  const [manualLienzosByModel, setManualLienzosByModel] = useState<Record<string, number>>({});
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [manualLienzosByKey, setManualLienzosByKey] = useState<Record<string, number>>({});
   const [allowRotation, setAllowRotation] = useState(true);
-  const [rowRotationByModel, setRowRotationByModel] = useState<Record<string, boolean>>({});
-  const [recalculatingModels, setRecalculatingModels] = useState<Set<string>>(() => new Set());
+  const [rowRotationByKey, setRowRotationByKey] = useState<Record<string, boolean>>({});
+  const [recalculatingKeys, setRecalculatingKeys] = useState<Set<string>>(() => new Set());
   const [globalRotationBusy, setGlobalRotationBusy] = useState(false);
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +96,10 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     () => listAvailableQuickQuoteModels(materials, activeProductId, activeCategoryId),
     [materials, activeProductId, activeCategoryId],
   );
+  const availableColors = useMemo(
+    () => listAvailableQuickQuoteColors(materials, activeProductId, activeCategoryId, selectedModel),
+    [materials, activeProductId, activeCategoryId, selectedModel],
+  );
 
   const previewBomLines = useMemo(
     () =>
@@ -100,30 +107,35 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
         widthCm: Math.max(10, Number(widthCm) || 200),
         heightCm: Math.max(10, Number(heightCm) || 180),
         templates, activeProduct, activeProductId, activeCategoryId,
-        selectedModel, bomTemplateId, bomOverride, materials, defClear, tubeAllow,
+        selectedModel, selectedColor, bomTemplateId, bomOverride, materials, defClear, tubeAllow,
       }),
     [
-      widthCm, heightCm, templates, activeProduct, activeProductId,
-      activeCategoryId, selectedModel, bomTemplateId, bomOverride,
-      materials, defClear, tubeAllow,
+      widthCm, heightCm, templates, activeProduct, activeProductId, activeCategoryId,
+      selectedModel, selectedColor, bomTemplateId, bomOverride, materials, defClear, tubeAllow,
     ],
   );
+
+  function clearEstimateState() {
+    setSelectedModel("");
+    setSelectedColor("");
+    setBomTemplateId(null);
+    setBomOverride(null);
+    setResult(null);
+    setEstimateMeta(null);
+    setSelectedKeys(new Set());
+    setManualLienzosByKey({});
+    setAllowRotation(true);
+    setRowRotationByKey({});
+  }
 
   async function handleEstimate(e: FormEvent) {
     e.preventDefault();
     const w = Number(widthCm);
     const h = Number(heightCm);
-    if (!Number.isFinite(w) || w < 10) {
-      setError("Ingresa un ancho válido (mínimo 10 cm).");
-      return;
-    }
-    if (!Number.isFinite(h) || h < 10) {
-      setError("Ingresa un alto válido (mínimo 10 cm).");
-      return;
-    }
+    if (!Number.isFinite(w) || w < 10) return setError("Ingresa un ancho válido (mínimo 10 cm).");
+    if (!Number.isFinite(h) || h < 10) return setError("Ingresa un alto válido (mínimo 10 cm).");
     if (!activeProductId && !activeCategoryId) {
-      setError("Selecciona un producto final o categoría de tela.");
-      return;
+      return setError("Selecciona un producto final o categoría de tela.");
     }
     setError(null);
     setLoading(true);
@@ -134,30 +146,20 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
       categoryId: activeCategoryId,
       productCode: activeProduct?.product_code ?? null,
       productName: activeProduct?.name ?? activeCategory?.name ?? "Persiana a medida",
+      modelFilter: selectedModel || null,
+      colorFilter: selectedColor || null,
       bomTemplateId,
       bomOverride,
     };
 
     try {
-      const res = await executeQuickQuoteEstimate({
-        isOnline,
-        widthCm: w,
-        heightCm: h,
-        productId: activeProductId,
-        categoryId: activeCategoryId,
-        modelFilter: selectedModel || null,
-        manualLienzos: null,
-        allowRotation: true,
-        bomTemplateId,
-        bomOverride,
-        bundle,
-      });
+      const res = await estimateFromSnapshotMeta(snapshot, { isOnline, bundle, allowRotation: true });
       setResult(res);
       setEstimateMeta(snapshot);
-      setSelectedModels(new Set());
-      setManualLienzosByModel({});
+      setSelectedKeys(new Set());
+      setManualLienzosByKey({});
       setAllowRotation(true);
-      setRowRotationByModel({});
+      setRowRotationByKey({});
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo calcular la estimación.");
     } finally {
@@ -165,75 +167,69 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     }
   }
 
-  async function recalcSingleModel(model: string, nextLienzos: number | null, nextAllowRot: boolean) {
+  async function recalcSingleVariant(
+    variant: QuickQuoteVariant,
+    nextLienzos: number | null,
+    nextAllowRot: boolean,
+  ) {
     if (!result || !estimateMeta) return;
-    setRecalculatingModels((prev) => new Set(prev).add(model));
+    const vKey = quickQuoteVariantKey(variant);
+    setRecalculatingKeys((prev) => new Set(prev).add(vKey));
     try {
-      const rowRes = await executeQuickQuoteEstimate({
+      const rowRes = await estimateFromSnapshotMeta(estimateMeta, {
         isOnline,
-        widthCm: estimateMeta.widthCm,
-        heightCm: estimateMeta.heightCm,
-        productId: estimateMeta.productId,
-        categoryId: estimateMeta.categoryId,
-        modelFilter: model,
+        bundle,
+        modelFilter: variant.model,
+        colorFilter: variant.color_variant,
         manualLienzos: nextLienzos,
         allowRotation: nextAllowRot,
-        bomTemplateId: estimateMeta.bomTemplateId,
-        bomOverride: estimateMeta.bomOverride,
-        bundle,
       });
       const updated = rowRes.variants[0];
       if (updated) {
         setResult((prev) => (prev ? mergeUpdatedVariantIntoResult(prev, updated, rowRes.warnings) : prev));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo recalcular el modelo.");
+      setError(err instanceof Error ? err.message : "No se pudo recalcular la variante.");
     } finally {
-      setRecalculatingModels((prev) => {
+      setRecalculatingKeys((prev) => {
         const next = new Set(prev);
-        next.delete(model);
+        next.delete(vKey);
         return next;
       });
     }
   }
 
-  async function handleRowLienzosChange(model: string, nextLienzos: number | null) {
+  async function handleRowLienzosChange(variant: QuickQuoteVariant, nextLienzos: number | null) {
     if (nextLienzos !== null && (!Number.isInteger(nextLienzos) || nextLienzos < 1)) return;
-    setManualLienzosByModel((prev) => {
+    const vKey = quickQuoteVariantKey(variant);
+    setManualLienzosByKey((prev) => {
       const next = { ...prev };
-      if (nextLienzos === null) delete next[model];
-      else next[model] = nextLienzos;
+      if (nextLienzos === null) delete next[vKey];
+      else next[vKey] = nextLienzos;
       return next;
     });
-    const effectiveRot = rowRotationByModel[model] ?? allowRotation;
-    await recalcSingleModel(model, nextLienzos, effectiveRot);
+    const effectiveRot = rowRotationByKey[vKey] ?? allowRotation;
+    await recalcSingleVariant(variant, nextLienzos, effectiveRot);
   }
 
-  async function handleToggleRowRotation(model: string, nextAllowRot: boolean) {
-    setRowRotationByModel((prev) => ({ ...prev, [model]: nextAllowRot }));
-    await recalcSingleModel(model, null, nextAllowRot);
+  async function handleToggleRowRotation(variant: QuickQuoteVariant, nextAllowRot: boolean) {
+    const vKey = quickQuoteVariantKey(variant);
+    setRowRotationByKey((prev) => ({ ...prev, [vKey]: nextAllowRot }));
+    await recalcSingleVariant(variant, null, nextAllowRot);
   }
 
   async function handleToggleGlobalRotation(nextAllowRot: boolean) {
     if (!estimateMeta) return;
     setAllowRotation(nextAllowRot);
-    setRowRotationByModel({});
-    setManualLienzosByModel({});
+    setRowRotationByKey({});
+    setManualLienzosByKey({});
     setGlobalRotationBusy(true);
     setError(null);
     try {
-      const res = await executeQuickQuoteEstimate({
+      const res = await estimateFromSnapshotMeta(estimateMeta, {
         isOnline,
-        widthCm: estimateMeta.widthCm,
-        heightCm: estimateMeta.heightCm,
-        productId: estimateMeta.productId,
-        categoryId: estimateMeta.categoryId,
-        modelFilter: selectedModel || null,
-        manualLienzos: null,
-        allowRotation: nextAllowRot,
-        bomTemplateId: estimateMeta.bomTemplateId,
-        bomOverride: estimateMeta.bomOverride,
         bundle,
+        allowRotation: nextAllowRot,
       });
       setResult(res);
     } catch (err) {
@@ -241,18 +237,6 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     } finally {
       setGlobalRotationBusy(false);
     }
-  }
-
-  function clearEstimateState() {
-    setSelectedModel("");
-    setBomTemplateId(null);
-    setBomOverride(null);
-    setResult(null);
-    setEstimateMeta(null);
-    setSelectedModels(new Set());
-    setManualLienzosByModel({});
-    setAllowRotation(true);
-    setRowRotationByModel({});
   }
 
   function handleReset() {
@@ -263,20 +247,20 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
     setError(null);
   }
 
-  function handleToggleModel(model: string) {
-    setSelectedModels((prev) => {
+  function handleToggleKey(vKey: string) {
+    setSelectedKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(model)) next.delete(model);
-      else next.add(model);
+      if (next.has(vKey)) next.delete(vKey);
+      else next.add(vKey);
       return next;
     });
   }
 
   function handleToggleAll() {
     if (!result) return;
-    setSelectedModels((prev) => {
-      const allPresent = result.variants.every((v) => prev.has(v.model));
-      return allPresent ? new Set() : new Set(result.variants.map((v) => v.model));
+    setSelectedKeys((prev) => {
+      const allPresent = result.variants.every((v) => prev.has(quickQuoteVariantKey(v)));
+      return allPresent ? new Set() : new Set(result.variants.map((v) => quickQuoteVariantKey(v)));
     });
   }
 
@@ -292,8 +276,8 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
         fallbackCategoryId: activeCategoryId,
         fallbackBomTemplateId: bomTemplateId,
         fallbackBomOverride: bomOverride,
-        manualLienzosByModel,
-        rowRotationByModel,
+        manualLienzosByKey,
+        rowRotationByKey,
         allowRotation,
       }),
     );
@@ -301,9 +285,9 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
 
   const clientModalVariants = useMemo(() => {
     if (!result) return [];
-    if (selectedModels.size === 0) return result.variants;
-    return result.variants.filter((v) => selectedModels.has(v.model));
-  }, [result, selectedModels]);
+    if (selectedKeys.size === 0) return result.variants;
+    return result.variants.filter((v) => selectedKeys.has(quickQuoteVariantKey(v)));
+  }, [result, selectedKeys]);
 
   return (
     <div className="space-y-4 max-w-5xl mx-auto">
@@ -313,7 +297,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           <FieldHelpButton helpKey="modo_rapido" />
         </h1>
         <p className="text-sm text-stone-500">
-          Estimación aproximada de referencia por modelo de tela con plantilla de insumos editable (no es precio definitivo).
+          Estimación aproximada por modelo y color fijo (solo optimiza anchos de rollo dentro del mismo color).
         </p>
       </div>
 
@@ -324,9 +308,11 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
         heightCm={heightCm}
         activeSelection={activeSelection}
         selectedModel={selectedModel}
+        selectedColor={selectedColor}
         products={products}
         categories={categories}
         availableModels={availableModels}
+        availableColors={availableColors}
         previewBomLines={previewBomLines}
         hasOverrides={bomOverride !== null}
         bomTemplateId={bomTemplateId}
@@ -346,7 +332,11 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           setSelection(val);
           clearEstimateState();
         }}
-        onModelChange={setSelectedModel}
+        onModelChange={(val) => {
+          setSelectedModel(val);
+          setSelectedColor("");
+        }}
+        onColorChange={setSelectedColor}
         onTemplateChange={setBomTemplateId}
         onBomLinesChange={setBomOverride}
         onSubmit={handleEstimate}
@@ -362,19 +352,19 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           result={result}
           productCode={estimateMeta?.productCode ?? activeProduct?.product_code ?? null}
           productName={estimateMeta?.productName ?? activeProduct?.name ?? null}
-          selectedModels={selectedModels}
-          manualLienzosByModel={manualLienzosByModel}
+          selectedKeys={selectedKeys}
+          manualLienzosByKey={manualLienzosByKey}
           allowRotation={allowRotation}
           globalRotationBusy={globalRotationBusy}
-          recalculatingModels={recalculatingModels}
-          onToggleModel={handleToggleModel}
+          recalculatingKeys={recalculatingKeys}
+          onToggleKey={handleToggleKey}
           onToggleAll={handleToggleAll}
           onToggleGlobalRotation={(next) => void handleToggleGlobalRotation(next)}
-          onToggleRowRotation={(model, next) => void handleToggleRowRotation(model, next)}
-          onChangeRowLienzos={(model, next) => void handleRowLienzosChange(model, next)}
+          onToggleRowRotation={(variant, next) => void handleToggleRowRotation(variant, next)}
+          onChangeRowLienzos={(variant, next) => void handleRowLienzosChange(variant, next)}
           onOpenClientModal={() => setClientModalOpen(true)}
           onConvertSelected={() =>
-            triggerConvertVariants(result.variants.filter((v) => selectedModels.has(v.model)))
+            triggerConvertVariants(result.variants.filter((v) => selectedKeys.has(quickQuoteVariantKey(v))))
           }
           onConvertSingle={(variant) => triggerConvertVariants([variant])}
         />
@@ -386,7 +376,7 @@ export function QuickQuotePage({ bundle, isOnline, onConvertToFormal }: QuickQuo
           onClose={() => setClientModalOpen(false)}
           result={result}
           variants={clientModalVariants}
-          isFilteredSelection={selectedModels.size > 0}
+          isFilteredSelection={selectedKeys.size > 0}
           productDisplayName={estimateMeta.productName}
           widthCm={estimateMeta.widthCm}
           heightCm={estimateMeta.heightCm}

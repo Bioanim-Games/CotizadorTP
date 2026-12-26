@@ -1,27 +1,33 @@
 import {
   ArrowLeft,
   CheckCircle2,
-  History,
-  KeyRound,
+  HelpCircle,
   Lock,
-  Pencil,
   ShieldCheck,
-  Unlock,
-  UserPlus,
 } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { VaultAuditLogsPanel } from "@/features/vault/VaultAuditLogsPanel";
+import { VaultHelpModal } from "@/features/vault/VaultHelpModal";
 import { VaultLockGate } from "@/features/vault/VaultLockGate";
+import { VaultRotateMasterCard } from "@/features/vault/VaultRotateMasterCard";
 import { VaultUserFormModal } from "@/features/vault/VaultUserFormModal";
+import { VaultUsersTableSection } from "@/features/vault/VaultUsersTableSection";
 import { ApiError } from "@/services/apiClient";
 import { vaultApiClient } from "@/services/vaultApiClient";
 import type { UserRole, VaultAuditLog, VaultStatus, VaultUser } from "@/types/domain";
 
-const ROLE_LABELS: Record<UserRole, string> = {
-  owner: "Dueño",
-  admin: "Administrador",
-  operator: "Operador",
-};
+const ROLE_ORDER: Record<UserRole, number> = { owner: 0, admin: 1, operator: 2 };
+
+function sortUsersCanonical(list: VaultUser[]): VaultUser[] {
+  return [...list].sort((a, b) => {
+    const activeDiff = (a.is_active ? 0 : 1) - (b.is_active ? 0 : 1);
+    if (activeDiff !== 0) return activeDiff;
+    const roleDiff = (ROLE_ORDER[a.role] ?? 9) - (ROLE_ORDER[b.role] ?? 9);
+    if (roleDiff !== 0) return roleDiff;
+    return a.full_name.localeCompare(b.full_name, "es", { sensitivity: "base" });
+  });
+}
 
 interface VaultPageProps {
   onExitVault: () => void;
@@ -37,17 +43,20 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
 
   const [users, setUsers] = useState<VaultUser[]>([]);
+  const [orderedUserIds, setOrderedUserIds] = useState<string[]>([]);
   const [auditLogs, setAuditLogs] = useState<VaultAuditLog[]>([]);
+  const [historyUserId, setHistoryUserId] = useState<string | null>(null);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<VaultUser | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
-  const [rotateCurrent, setRotateCurrent] = useState("");
-  const [rotateNext, setRotateNext] = useState("");
-  const [rotateConfirm, setRotateConfirm] = useState("");
-
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const auditPanelRef = useRef<HTMLDivElement>(null);
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -61,77 +70,157 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
     }
   }, []);
 
-  const loadVaultData = useCallback(async (token: string) => {
-    try {
-      const [uList, logs] = await Promise.all([
-        vaultApiClient.listUsers(token),
-        vaultApiClient.listAuditLogs(token),
-      ]);
-      setUsers(uList);
-      setAuditLogs(logs);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        setVaultToken(null);
-        setExpiresAt(null);
-        setError("La sesión de la Bóveda expiró (15 min). Desbloquéala nuevamente.");
-      } else {
-        setError(err instanceof Error ? err.message : "Error al cargar los datos de la Bóveda.");
+  useEffect(() => {
+    let cancelled = false;
+    async function initStatus() {
+      try {
+        const st = await vaultApiClient.getStatus();
+        if (!cancelled) setStatus(st);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "No se pudo consultar el estado de la Bóveda.");
+        }
+      } finally {
+        if (!cancelled) setLoadingStatus(false);
       }
+    }
+    void initStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleVaultAuthError = useCallback((err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.status === 401) {
+      setVaultToken(null);
+      setExpiresAt(null);
+      setError("La sesión de la Bóveda expiró (15 min). Desbloquéala nuevamente.");
+    } else {
+      setError(err instanceof Error ? err.message : fallback);
     }
   }, []);
 
-  useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+  const loadVaultData = useCallback(
+    async (token: string, opts?: { resetOrder?: boolean; targetUserId?: string | null }) => {
+      try {
+        const filterUid = opts && "targetUserId" in opts ? opts.targetUserId : historyUserId;
+        const [uList, logs] = await Promise.all([
+          vaultApiClient.listUsers(token),
+          vaultApiClient.listAuditLogs(token, filterUid),
+        ]);
+        setUsers(uList);
+        setOrderedUserIds((prev) => {
+          if (opts?.resetOrder || prev.length === 0) {
+            return sortUsersCanonical(uList).map((u) => u.id);
+          }
+          const incomingIds = new Set(uList.map((u) => u.id));
+          const preserved = prev.filter((id) => incomingIds.has(id));
+          const preservedSet = new Set(preserved);
+          const newlyAdded = sortUsersCanonical(uList.filter((u) => !preservedSet.has(u.id))).map(
+            (u) => u.id,
+          );
+          return [...newlyAdded, ...preserved];
+        });
+        setAuditLogs(logs);
+      } catch (err) {
+        handleVaultAuthError(err, "Error al cargar los datos de la Bóveda.");
+      }
+    },
+    [handleVaultAuthError, historyUserId],
+  );
 
-  async function handleRotateMaster(e: FormEvent) {
-    e.preventDefault();
+  const displayedUsers = useMemo(() => {
+    const byId = new Map(users.map((u) => [u.id, u]));
+    const ordered: VaultUser[] = [];
+    for (const id of orderedUserIds) {
+      const found = byId.get(id);
+      if (found) {
+        ordered.push(found);
+        byId.delete(id);
+      }
+    }
+    for (const rest of byId.values()) ordered.push(rest);
+    return ordered;
+  }, [users, orderedUserIds]);
+
+  const isOrderOutOfSync = useMemo(() => {
+    const canonical = sortUsersCanonical(users).map((u) => u.id);
+    if (canonical.length !== displayedUsers.length) return false;
+    return canonical.some((id, idx) => displayedUsers[idx]?.id !== id);
+  }, [users, displayedUsers]);
+
+  const selectedHistoryUser = useMemo(
+    () => (historyUserId ? users.find((u) => u.id === historyUserId) ?? null : null),
+    [users, historyUserId],
+  );
+
+  async function handleSelectHistoryUser(target: VaultUser | null) {
     if (!vaultToken) return;
+    const nextId = target && target.id !== historyUserId ? target.id : null;
+    setHistoryUserId(nextId);
+    setLoadingLogs(true);
+    try {
+      const logs = await vaultApiClient.listAuditLogs(vaultToken, nextId);
+      setAuditLogs(logs);
+      if (nextId) {
+        requestAnimationFrame(() =>
+          auditPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+        );
+      }
+    } catch (err) {
+      handleVaultAuthError(err, "No se pudo cargar el historial del usuario.");
+    } finally {
+      setLoadingLogs(false);
+    }
+  }
+
+  async function handleToggleUserEnabled(target: VaultUser, nextEnabled: boolean) {
+    if (!vaultToken || target.role === "owner") return;
+    setBusyUserId(target.id);
     setError(null);
     setNotice(null);
-    if (rotateNext.length < 10) {
-      setError("La nueva Llave Maestra debe tener al menos 10 caracteres.");
-      return;
-    }
-    if (rotateNext !== rotateConfirm) {
-      setError("La nueva Llave Maestra y su confirmación no coinciden.");
-      return;
-    }
-    setSubmitting(true);
     try {
-      const res = await vaultApiClient.rotateMasterPassword(vaultToken, {
-        current_master_password: rotateCurrent,
-        new_master_password: rotateNext,
-      });
-      setRotateCurrent("");
-      setRotateNext("");
-      setRotateConfirm("");
-      setNotice(res.message);
-      await loadVaultData(vaultToken);
+      await vaultApiClient.updateUser(vaultToken, target.id, { is_active: nextEnabled });
+      setNotice(
+        nextEnabled
+          ? `${target.full_name} fue habilitado correctamente.`
+          : `${target.full_name} fue deshabilitado (pulsa "Ordenar" para moverlo abajo).`,
+      );
+      await loadVaultData(vaultToken, { resetOrder: false });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo actualizar la Llave Maestra.");
+      handleVaultAuthError(err, "No se pudo cambiar el estado del usuario.");
     } finally {
-      setSubmitting(false);
+      setBusyUserId(null);
     }
   }
 
   async function handleUnlockAccount(userId: string) {
     if (!vaultToken) return;
+    setBusyUserId(userId);
     setError(null);
     try {
       await vaultApiClient.unlockUserAccount(vaultToken, userId);
       setNotice("Cuenta desbloqueada correctamente.");
-      await loadVaultData(vaultToken);
+      await loadVaultData(vaultToken, { resetOrder: false });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo desbloquear la cuenta.");
+      handleVaultAuthError(err, "No se pudo desbloquear la cuenta.");
+    } finally {
+      setBusyUserId(null);
     }
+  }
+
+  function handleSortNow() {
+    setOrderedUserIds(sortUsersCanonical(users).map((u) => u.id));
+    setNotice("Lista ordenada: usuarios habilitados arriba y deshabilitados abajo.");
   }
 
   function handleLockNow() {
     setVaultToken(null);
     setExpiresAt(null);
     setUsers([]);
+    setOrderedUserIds([]);
     setAuditLogs([]);
+    setHistoryUserId(null);
     setNotice("Bóveda bloqueada.");
   }
 
@@ -149,13 +238,14 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
         onUnlocked={async (res, setupCreated) => {
           setVaultToken(res.vault_token);
           setExpiresAt(res.expires_at);
+          setHistoryUserId(null);
           if (setupCreated) {
             setStatus({ configured: true, is_locked: false, locked_until: null });
             setNotice("Llave Maestra guardada en la base de datos. Ya puedes registrar usuarios.");
           } else {
             setNotice(null);
           }
-          await loadVaultData(res.vault_token);
+          await loadVaultData(res.vault_token, { resetOrder: true, targetUserId: null });
         }}
       />
     );
@@ -175,7 +265,15 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/50 bg-amber-500/15 text-amber-200 px-3 py-1.5 text-xs font-medium hover:bg-amber-500/25"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>Ayuda</span>
+          </button>
           <button
             type="button"
             onClick={handleLockNow}
@@ -208,177 +306,47 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
           </div>
         )}
 
-        <section className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-stone-900">
-                Usuarios registrados ({users.length})
-              </h2>
-              <p className="text-xs text-stone-500">
-                Registra y administra Dueños, Administradores y Operadores directamente en la base de datos.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingUser(null);
-                setModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-stone-900 text-white px-3.5 py-2 text-xs font-medium hover:bg-stone-800"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>Registrar usuario</span>
-            </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="border-b border-stone-200 text-stone-500">
-                  <th className="py-2 pr-3">Nombre / Correo</th>
-                  <th className="py-2 px-2">Rol</th>
-                  <th className="py-2 px-2">Código</th>
-                  <th className="py-2 px-2">Seguridad</th>
-                  <th className="py-2 pl-2 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {users.map((u) => {
-                  const isLocked = Boolean(u.locked_until && new Date(u.locked_until) > new Date());
-                  return (
-                    <tr key={u.id} className={u.is_active ? "" : "opacity-60 bg-stone-50"}>
-                      <td className="py-2.5 pr-3">
-                        <div className="font-semibold text-stone-900">{u.full_name}</div>
-                        <div className="text-stone-500">{u.email}</div>
-                      </td>
-                      <td className="py-2.5 px-2">
-                        <span className="rounded-full bg-stone-100 border border-stone-200 px-2 py-0.5 font-medium">
-                          {ROLE_LABELS[u.role]}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono font-semibold">{u.operator_code}</td>
-                      <td className="py-2.5 px-2">
-                        <div className="flex flex-wrap gap-1">
-                          <span
-                            className={`rounded-full px-2 py-0.5 border ${
-                              u.has_password
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                : "bg-amber-50 text-amber-800 border-amber-200"
-                            }`}
-                          >
-                            {u.has_password ? "Con contraseña" : "Sin contraseña"}
-                          </span>
-                          {!u.is_active && (
-                            <span className="rounded-full px-2 py-0.5 bg-red-50 text-red-700 border border-red-200">
-                              Inactivo
-                            </span>
-                          )}
-                          {isLocked && (
-                            <span className="rounded-full px-2 py-0.5 bg-red-100 text-red-800 border border-red-300">
-                              Bloqueado
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-2.5 pl-2 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {isLocked && (
-                            <button
-                              type="button"
-                              onClick={() => void handleUnlockAccount(u.id)}
-                              className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
-                            >
-                              <Unlock className="h-3 w-3" /> Desbloquear
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingUser(u);
-                              setModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-100"
-                          >
-                            <Pencil className="h-3 w-3" /> Editar
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        <VaultUsersTableSection
+          users={displayedUsers}
+          isOrderOutOfSync={isOrderOutOfSync}
+          busyUserId={busyUserId}
+          selectedHistoryUserId={historyUserId}
+          onSortNow={handleSortNow}
+          onOpenCreate={() => {
+            setEditingUser(null);
+            setModalOpen(true);
+          }}
+          onOpenEdit={(u) => {
+            setEditingUser(u);
+            setModalOpen(true);
+          }}
+          onToggleEnabled={(u, next) => void handleToggleUserEnabled(u, next)}
+          onUnlockAccount={(uid) => void handleUnlockAccount(uid)}
+          onViewHistory={(u) => void handleSelectHistoryUser(u)}
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <section className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
-              <KeyRound className="h-4 w-4 text-stone-700" />
-              <span>Rotar Llave Maestra de la Bóveda</span>
-            </div>
-            <form onSubmit={handleRotateMaster} className="space-y-2.5">
-              <input
-                type="password"
-                required
-                value={rotateCurrent}
-                onChange={(e) => setRotateCurrent(e.target.value)}
-                placeholder="Llave Maestra actual"
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="password"
-                required
-                minLength={10}
-                value={rotateNext}
-                onChange={(e) => setRotateNext(e.target.value)}
-                placeholder="Nueva Llave Maestra (mín. 10 caracteres)"
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-xs"
-              />
-              <input
-                type="password"
-                required
-                minLength={10}
-                value={rotateConfirm}
-                onChange={(e) => setRotateConfirm(e.target.value)}
-                placeholder="Confirmar nueva Llave Maestra"
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-xs"
-              />
-              <button
-                type="submit"
-                disabled={submitting}
-                className="rounded-lg bg-stone-900 text-white px-3.5 py-2 text-xs font-medium hover:bg-stone-800 disabled:opacity-50"
-              >
-                Actualizar Llave Maestra
-              </button>
-            </form>
-          </section>
+          <VaultRotateMasterCard
+            vaultToken={vaultToken}
+            onError={(err, fallback) => {
+              setNotice(null);
+              handleVaultAuthError(err, fallback);
+            }}
+            onSuccess={async (okMsg) => {
+              setError(null);
+              setNotice(okMsg);
+              await loadVaultData(vaultToken, { resetOrder: false });
+            }}
+          />
 
-          <section className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-stone-900">
-              <History className="h-4 w-4 text-stone-700" />
-              <span>Bitácora reciente de seguridad</span>
-            </div>
-            <div className="max-h-52 overflow-y-auto divide-y divide-stone-100 text-xs">
-              {auditLogs.length === 0 ? (
-                <div className="text-stone-400 py-4 text-center">Sin eventos registrados.</div>
-              ) : (
-                auditLogs.map((log) => (
-                  <div key={log.id} className="py-2 flex items-start justify-between gap-2">
-                    <div>
-                      <div className="font-mono font-semibold text-stone-800">{log.event_type}</div>
-                      <div className="text-[11px] text-stone-500">
-                        {log.target_name || log.actor_name || "Sistema / Llave Maestra"}
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-stone-400 shrink-0">
-                      {new Date(log.created_at).toLocaleString("es-MX")}
-                    </span>
-                  </div>
-                ))
-              )}
-            </div>
-          </section>
+          <div ref={auditPanelRef}>
+            <VaultAuditLogsPanel
+              logs={auditLogs}
+              selectedUser={selectedHistoryUser}
+              loading={loadingLogs}
+              onClearUserFilter={() => void handleSelectHistoryUser(null)}
+            />
+          </div>
         </div>
       </main>
 
@@ -388,11 +356,17 @@ export function VaultPage({ onExitVault }: VaultPageProps) {
           editingUser={editingUser}
           onClose={() => setModalOpen(false)}
           onSaved={async () => {
-            setNotice(editingUser ? "Usuario actualizado correctamente." : "Usuario registrado en la base de datos.");
-            await loadVaultData(vaultToken);
+            setNotice(
+              editingUser
+                ? "Usuario actualizado correctamente."
+                : "Usuario registrado en la base de datos.",
+            );
+            await loadVaultData(vaultToken, { resetOrder: false });
           }}
         />
       )}
+
+      <VaultHelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

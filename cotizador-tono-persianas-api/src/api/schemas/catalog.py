@@ -229,6 +229,9 @@ class InlineMaterialCreate(BaseModel):
     internal_code: str = Field(..., min_length=1, max_length=32)
     name: str = Field(..., min_length=2)
     material_type: MaterialType = MaterialType.HARDWARE
+    product_id: uuid.UUID | None = None
+    model: str | None = None
+    color_variant: str | None = None
     pack_unit_of_measure: str = "pza"
     pack_yield: Decimal = Field(default=Decimal("1.0000"), gt=0)
     base_unit_of_measure: str = "pza"

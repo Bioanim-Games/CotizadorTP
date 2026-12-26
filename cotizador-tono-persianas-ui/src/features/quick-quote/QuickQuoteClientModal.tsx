@@ -126,7 +126,7 @@ export function QuickQuoteClientModal({
             <table className="w-full border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 bg-stone-50 text-left text-xs font-semibold uppercase tracking-wider text-stone-500">
-                  <th className="py-3.5 px-5">Modelo</th>
+                  <th className="py-3.5 px-5">Modelo y Color</th>
                   <th className="py-3.5 px-4 w-32 text-center">Configuración</th>
                   {showTax && <th className="py-3.5 px-4 w-40 text-right">Subtotal neto</th>}
                   <th className="py-3.5 px-5 w-52 text-right">
@@ -138,9 +138,12 @@ export function QuickQuoteClientModal({
                 {variants.map((v, i) => {
                   const lienzosCount = v.applied_lienzos ?? 1;
                   return (
-                    <tr key={`${v.model}-${i}`} className="hover:bg-stone-50/70">
+                    <tr key={`${v.model}-${v.color_variant ?? ""}-${i}`} className="hover:bg-stone-50/70">
                       <td className="py-4 px-5 align-middle">
                         <div className="text-base font-semibold text-stone-900">{v.model}</div>
+                        {v.color_variant && (
+                          <div className="text-xs text-stone-500 mt-0.5">Color: {v.color_variant}</div>
+                        )}
                       </td>
                       <td className="py-4 px-4 align-middle text-center whitespace-nowrap">
                         <span className="inline-flex items-center rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-stone-700 tabular-nums">

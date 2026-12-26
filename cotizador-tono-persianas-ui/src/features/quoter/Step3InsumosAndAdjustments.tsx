@@ -72,7 +72,7 @@ export function Step3InsumosAndAdjustments({
 
   const serviceTplOptions = useMemo(
     () => [
-      { value: "", label: "Predeterminada del servicio" },
+      { value: "", label: "Sin plantilla (solo insumos manuales)" },
       ...templates
         .filter((t) => t.catalog_kind === "SERVICE")
         .map((t) => ({ value: t.id, label: `${t.code} — ${t.name}` })),

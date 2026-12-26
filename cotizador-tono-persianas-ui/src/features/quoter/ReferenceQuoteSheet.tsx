@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import { CodeRenameHint } from "@/components/ui/CodeRenameHint";
-import type { ClientQuoteRow } from "@/domain/bomPreviewMath";
 import { formatClientHeaderText, parseObservationLines } from "@/domain/folioUtils";
 import {
-  formatClientProductName,
+  buildClientQuoteRows,
   formatSpanishDate,
   paginateClientRows,
   type PreviewQuoteResult,
@@ -44,38 +43,7 @@ export function ReferenceQuoteSheet({ draft, preview, settings, codeHistory }: R
   const dateText = formatSpanishDate();
 
   const pages = useMemo(() => {
-    const rows: ClientQuoteRow[] = [
-      ...preview.blinds.map((b, i) => {
-        const src = draft.blinds[i];
-        const title = formatClientProductName(
-          b.product?.name ?? b.material?.name ?? (b.isServiceItem ? "SERVICIO DE REPARACIÓN" : "PERSIANA"),
-          b.includeFabric ? src.model || b.material?.model : null,
-          b.includeFabric ? src.color_variant || b.material?.color_variant : null,
-        );
-        const lienzoWord = b.appliedLienzos === 1 ? "LIENZO" : "LIENZOS";
-        const roomPart = src.room_label ? ` (${src.room_label})` : "";
-        return {
-          key: b.localBlindId,
-          code: b.productCodeSnapshot,
-          description: `${title}   ${b.appliedLienzos} ${lienzoWord}   ${(src.width_cm / 100).toFixed(2)}m X ${(src.height_cm / 100).toFixed(2)}m${roomPart}`,
-          quantityDisplay: String(src.quantity),
-          unitPrice: b.unitNetPrice,
-          lineTotal: b.lineTotalNet,
-          pricePerM2: b.pricePerM2,
-          isCourtesy: b.isCourtesy,
-        };
-      }),
-      ...draft.service_items.map((s) => ({
-        key: s.localServiceId,
-        code: s.code_snapshot,
-        description: s.description,
-        quantityDisplay: String(s.quantity),
-        unitPrice: s.unit_price,
-        lineTotal: s.is_courtesy ? 0 : s.quantity * s.unit_price,
-        pricePerM2: null,
-        isCourtesy: Boolean(s.is_courtesy),
-      })),
-    ];
+    const rows = buildClientQuoteRows(draft.blinds, preview.blinds, draft.service_items);
     return paginateClientRows(rows);
   }, [draft.blinds, draft.service_items, preview.blinds]);
 

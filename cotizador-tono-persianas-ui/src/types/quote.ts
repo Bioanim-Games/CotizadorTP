@@ -22,6 +22,7 @@ export interface DraftBlind {
   localBlindId: string;
   room_label: string;
   product_id: string;
+  custom_description?: string;
   model: string;
   color_variant: string;
   material_id: string;
@@ -99,6 +100,8 @@ export interface ServerQuoteBlind {
   product_code_snapshot: string | null;
   material_id: string | null;
   manual_material_override?: boolean;
+  is_service_item?: boolean;
+  custom_description?: string | null;
   include_fabric?: boolean;
   is_courtesy?: boolean;
   internal_code_snapshot: string;
@@ -194,4 +197,40 @@ export interface PendingPdfUpload {
   status: "PENDING" | "FAILED";
   errorMessage?: string;
   createdAt: string;
+}
+
+export interface RepairPatternInsumo {
+  material_id: string | null;
+  internal_code: string;
+  name: string;
+  unit_of_measure: string;
+  avg_quantity: string;
+  is_custom_item: boolean;
+}
+
+export interface RepairPatternGroup {
+  pattern_key: string;
+  occurrences: number;
+  share_pct: number;
+  include_fabric: boolean;
+  suggested_code_family: string;
+  suggested_template_prefix: string;
+  sample_descriptions: string[];
+  insumos: RepairPatternInsumo[];
+}
+
+export interface RepairTopInsumo {
+  material_id: string | null;
+  internal_code: string;
+  name: string;
+  occurrences: number;
+  share_pct: number;
+  is_custom_item: boolean;
+}
+
+export interface RepairPatternsResponse {
+  total_rep_repairs: number;
+  unique_patterns_count: number;
+  patterns: RepairPatternGroup[];
+  top_insumos: RepairTopInsumo[];
 }

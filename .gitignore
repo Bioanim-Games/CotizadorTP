@@ -39,3 +39,7 @@ cotizador-tono-persianas-api/storage/pdfs/
 Thumbs.db
 *:Zone.Identifier
 *:mshield
+
+# Private local operational notes (NEVER upload to GitHub)
+*.local.md
+BOVEDA_PRIVADA_INSTRUCCIONES.local.md

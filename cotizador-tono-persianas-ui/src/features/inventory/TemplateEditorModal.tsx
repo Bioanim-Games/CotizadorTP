@@ -4,9 +4,17 @@ import { SearchableCombobox } from "@/components/ui/SearchableCombobox";
 import { apiClient } from "@/services/apiClient";
 import type { BomCalcRule, BomTemplate, CatalogKind, FabricCategory, Material } from "@/types/domain";
 
+export interface TemplateInitialDraft {
+  code: string;
+  name: string;
+  catalog_kind: CatalogKind;
+  items: Array<{ material_id: string; calc_rule: BomCalcRule; quantity_factor: string }>;
+}
+
 interface TemplateEditorModalProps {
   open: boolean;
   editing: BomTemplate | null;
+  initialDraft?: TemplateInitialDraft | null;
   categories: FabricCategory[];
   hardwareMaterials: Material[];
   onSaved: (msg: string) => Promise<void>;
@@ -30,16 +38,19 @@ const CALC_RULES: Array<{ value: BomCalcRule; label: string }> = [
 export function TemplateEditorModal({
   open,
   editing,
+  initialDraft = null,
   categories,
   hardwareMaterials,
   onSaved,
   onClose,
 }: TemplateEditorModalProps) {
-  const [code, setCode] = useState(editing?.code ?? "TMP-");
-  const [name, setName] = useState(editing?.name ?? "");
-  const [catalogKind, setCatalogKind] = useState<CatalogKind>(editing?.catalog_kind ?? "PRODUCT");
+  const [code, setCode] = useState(editing?.code ?? initialDraft?.code ?? "TMP-");
+  const [name, setName] = useState(editing?.name ?? initialDraft?.name ?? "");
+  const [catalogKind, setCatalogKind] = useState<CatalogKind>(
+    editing?.catalog_kind ?? initialDraft?.catalog_kind ?? "PRODUCT",
+  );
   const [categoryId, setCategoryId] = useState(editing?.fabric_category_id ?? "");
-  const [isMaster, setIsMaster] = useState(editing?.is_master ?? true);
+  const [isMaster, setIsMaster] = useState(editing?.is_master ?? (initialDraft ? false : true));
   const [items, setItems] = useState<EditableItem[]>(() =>
     editing
       ? editing.items.map((it) => ({
@@ -47,7 +58,9 @@ export function TemplateEditorModal({
           calc_rule: it.calc_rule,
           quantity_factor: String(it.quantity_factor),
         }))
-      : [],
+      : initialDraft
+        ? initialDraft.items
+        : [],
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

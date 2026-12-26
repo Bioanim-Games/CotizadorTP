@@ -62,6 +62,8 @@ def serialize_quote(q: Quote) -> dict:
                 "product_code_snapshot": b.product_code_snapshot or b.internal_code_snapshot,
                 "material_id": str(b.material_id) if b.material_id else None,
                 "manual_material_override": bool(b.manual_material_override),
+                "is_service_item": bool(b.is_service_item),
+                "custom_description": b.custom_description,
                 "include_fabric": bool(b.include_fabric),
                 "is_courtesy": bool(b.is_courtesy),
                 "internal_code_snapshot": b.internal_code_snapshot,

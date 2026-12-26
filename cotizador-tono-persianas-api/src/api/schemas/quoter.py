@@ -85,6 +85,8 @@ class QuoteBomOverrideIn(BaseModel):
 class QuoteBlindIn(BaseModel):
     room_label: str | None = None
     product_id: uuid.UUID | None = None
+    is_service_item: bool = False
+    custom_description: str | None = None
     model: str | None = None
     color_variant: str | None = None
     material_id: uuid.UUID | None = None
@@ -92,8 +94,8 @@ class QuoteBlindIn(BaseModel):
     include_fabric: bool = True
     is_courtesy: bool = False
     courtesy_reason: str | None = None
-    width_cm: Decimal = Field(..., gt=0)
-    height_cm: Decimal = Field(..., gt=0)
+    width_cm: Decimal = Field(default=Decimal("0"), ge=0)
+    height_cm: Decimal = Field(default=Decimal("0"), ge=0)
     clearance_top_cm: Decimal | None = Field(default=None, ge=0)
     clearance_bottom_cm: Decimal | None = Field(default=None, ge=0)
     clearance_left_cm: Decimal | None = Field(default=None, ge=0)
@@ -147,6 +149,7 @@ class QuickQuoteRequest(BaseModel):
     fabric_category_id: uuid.UUID | None = None
     product_id: uuid.UUID | None = None
     model: str | None = None
+    color_variant: str | None = None
     manual_lienzos: int | None = Field(default=None, ge=1)
     allow_rotation: bool = True
     bom_template_id: uuid.UUID | None = None
@@ -229,3 +232,39 @@ class QuoteYearlyStatsOut(BaseModel):
     enviada: int
     vendida: int
     cancelada: int
+
+
+class RepairPatternInsumoOut(BaseModel):
+    material_id: uuid.UUID | None = None
+    internal_code: str
+    name: str
+    unit_of_measure: str
+    avg_quantity: Decimal
+    is_custom_item: bool = False
+
+
+class RepairPatternGroupOut(BaseModel):
+    pattern_key: str
+    occurrences: int
+    share_pct: float
+    include_fabric: bool
+    suggested_code_family: str
+    suggested_template_prefix: str
+    sample_descriptions: list[str] = []
+    insumos: list[RepairPatternInsumoOut] = []
+
+
+class RepairTopInsumoOut(BaseModel):
+    material_id: uuid.UUID | None = None
+    internal_code: str
+    name: str
+    occurrences: int
+    share_pct: float
+    is_custom_item: bool = False
+
+
+class RepairPatternsResponseOut(BaseModel):
+    total_rep_repairs: int
+    unique_patterns_count: int
+    patterns: list[RepairPatternGroupOut] = []
+    top_insumos: list[RepairTopInsumoOut] = []

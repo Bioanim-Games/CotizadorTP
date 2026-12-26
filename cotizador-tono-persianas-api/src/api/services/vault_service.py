@@ -11,7 +11,6 @@ from api.core.config import get_settings
 from api.core.errors import AppError
 from api.models.core import UserProfile, utcnow
 from api.models.enums import UserRole
-from api.models.security import SecurityAuditLog
 from api.schemas.security import (
     RotateMasterPasswordRequest,
     VaultAuditLogOut,
@@ -34,6 +33,12 @@ from api.services.security_crypto import (
     validate_master_password,
     validate_user_password,
     verify_password,
+)
+from api.services.vault_audit_helpers import (
+    apply_vault_user_field_updates,
+    query_vault_audit_logs,
+    record_user_created_audit,
+    record_user_update_audits,
 )
 
 MAX_VAULT_ATTEMPTS = 5
@@ -179,7 +184,9 @@ def unlock_vault(
 
 def list_vault_users(db: Session) -> list[VaultUserOut]:
     users = list(db.scalars(select(UserProfile)).all())
-    users.sort(key=lambda u: (_ROLE_SORT_ORDER.get(u.role, 9), u.full_name.lower()))
+    users.sort(
+        key=lambda u: (0 if u.is_active else 1, _ROLE_SORT_ORDER.get(u.role, 9), u.full_name.lower())
+    )
     return [VaultUserOut.model_validate(u) for u in users]
 
 
@@ -212,13 +219,7 @@ def create_vault_user(
     )
     db.add(user)
     db.flush()
-    record_security_audit(
-        db,
-        event_type="VAULT_USER_CREATED",
-        actor_user_id=session.actor_user_id,
-        target_user_id=user.id,
-        details={"email": user.email, "role": user.role.value, "actor_source": session.actor_source},
-    )
+    record_user_created_audit(db, user, session)
     db.commit()
     db.refresh(user)
     return VaultUserOut.model_validate(user)
@@ -249,74 +250,34 @@ def update_vault_user(
     if user is None:
         raise AppError(code="USER_NOT_FOUND", message="El usuario no fue encontrado.", status_code=404)
 
-    changes: dict[str, object] = {}
-
-    if payload.email is not None:
-        email = normalize_email(payload.email)
-        if email != user.email.lower():
-            dup = db.scalar(
-                select(UserProfile).where(
-                    func.lower(UserProfile.email) == email, UserProfile.id != user.id
-                )
-            )
-            if dup is not None:
-                raise AppError(
-                    code="EMAIL_EXISTS",
-                    message=f"Ya existe otro usuario con el correo {email}.",
-                    status_code=409,
-                )
-            user.email = email
-            changes["email"] = email
-
-    if payload.full_name is not None:
-        user.full_name = payload.full_name.strip()
-        changes["full_name"] = user.full_name
-
-    if payload.operator_code is not None:
-        user.operator_code = normalize_operator_code(payload.operator_code)
-        changes["operator_code"] = user.operator_code
-
     next_role = payload.role if payload.role is not None else user.role
     next_active = payload.is_active if payload.is_active is not None else user.is_active
-    if user.role == UserRole.OWNER and user.is_active:
-        if (next_role != UserRole.OWNER or not next_active) and _count_other_active_owners(
-            db, user.id
-        ) == 0:
-            raise AppError(
-                code="LAST_OWNER_PROTECTED",
-                message="No puedes desactivar ni cambiar el rol del último Dueño activo del sistema.",
-                status_code=409,
-            )
 
-    if payload.role is not None and payload.role != user.role:
-        user.role = payload.role
-        changes["role"] = payload.role.value
+    # An Owner account can NEVER be disabled (regardless of how many owners exist)
+    if (user.role == UserRole.OWNER or next_role == UserRole.OWNER) and not next_active:
+        raise AppError(
+            code="OWNER_CANNOT_BE_DISABLED",
+            message="Un usuario con rol Dueño nunca puede ser deshabilitado.",
+            status_code=409,
+        )
+    if (
+        user.role == UserRole.OWNER
+        and user.is_active
+        and next_role != UserRole.OWNER
+        and _count_other_active_owners(db, user.id) == 0
+    ):
+        raise AppError(
+            code="LAST_OWNER_PROTECTED",
+            message="No puedes cambiar el rol del último Dueño activo del sistema.",
+            status_code=409,
+        )
 
-    if payload.is_active is not None and payload.is_active != user.is_active:
-        user.is_active = payload.is_active
-        changes["is_active"] = payload.is_active
+    field_changes, status_transition = apply_vault_user_field_updates(db, user, payload)
 
-    if payload.new_password:
-        validate_user_password(payload.new_password)
-        user.password_hash = hash_password(payload.new_password)
-        user.password_updated_at = utcnow()
-        user.failed_login_attempts = 0
-        user.locked_until = None
-        changes["password_reset"] = True
-
-    if payload.must_change_password is not None:
-        user.must_change_password = payload.must_change_password
-        changes["must_change_password"] = payload.must_change_password
-
-    record_security_audit(
-        db,
-        event_type="VAULT_USER_UPDATED",
-        actor_user_id=session.actor_user_id,
-        target_user_id=user.id,
-        details={"changes": changes, "actor_source": session.actor_source},
-    )
-    db.commit()
-    db.refresh(user)
+    if field_changes:
+        record_user_update_audits(db, user, session, field_changes, status_transition)
+        db.commit()
+        db.refresh(user)
     return VaultUserOut.model_validate(user)
 
 
@@ -364,33 +325,9 @@ def rotate_master_password(
     return {"message": "Llave Maestra actualizada correctamente."}
 
 
-def list_vault_audit_logs(db: Session, limit: int = 50) -> list[VaultAuditLogOut]:
-    logs = list(
-        db.scalars(
-            select(SecurityAuditLog).order_by(SecurityAuditLog.created_at.desc()).limit(limit)
-        ).all()
-    )
-    user_ids = {
-        uid
-        for log in logs
-        for uid in (log.actor_user_id, log.target_user_id)
-        if uid is not None
-    }
-    name_map: dict[uuid.UUID, str] = {}
-    if user_ids:
-        rows = db.scalars(select(UserProfile).where(UserProfile.id.in_(user_ids))).all()
-        name_map = {u.id: f"{u.full_name} ({u.email})" for u in rows}
-
-    return [
-        VaultAuditLogOut(
-            id=log.id,
-            event_type=log.event_type,
-            actor_user_id=log.actor_user_id,
-            actor_name=name_map.get(log.actor_user_id) if log.actor_user_id else None,
-            target_user_id=log.target_user_id,
-            target_name=name_map.get(log.target_user_id) if log.target_user_id else None,
-            details_json=log.details_json or {},
-            created_at=log.created_at,
-        )
-        for log in logs
-    ]
+def list_vault_audit_logs(
+    db: Session,
+    limit: int = 100,
+    target_user_id: uuid.UUID | None = None,
+) -> list[VaultAuditLogOut]:
+    return query_vault_audit_logs(db, limit=limit, target_user_id=target_user_id)

@@ -160,11 +160,15 @@ def paginate_quote_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _build_pdf_rows(quote: Any) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for b in quote.blinds:
-        width_m = float(Decimal(b.width_cm) / Decimal("100"))
-        height_m = float(Decimal(b.height_cm) / Decimal("100"))
-        lienzo_word = "LIENZO" if b.applied_lienzos == 1 else "LIENZOS"
+        has_dims = Decimal(b.width_cm) > 0 and Decimal(b.height_cm) > 0
         room_part = f" ({b.room_label})" if b.room_label else ""
-        desc = f"{b.fabric_name_snapshot}  {b.applied_lienzos} {lienzo_word}  {width_m:.2f}m X {height_m:.2f}m{room_part}"
+        if has_dims:
+            width_m = float(Decimal(b.width_cm) / Decimal("100"))
+            height_m = float(Decimal(b.height_cm) / Decimal("100"))
+            lienzo_word = "LIENZO" if b.applied_lienzos == 1 else "LIENZOS"
+            desc = f"{b.fabric_name_snapshot}  {b.applied_lienzos} {lienzo_word}  {width_m:.2f}m X {height_m:.2f}m{room_part}"
+        else:
+            desc = f"{b.fabric_name_snapshot}{room_part}"
         rows.append(
             {
                 "code": b.product_code_snapshot or b.internal_code_snapshot,
@@ -172,7 +176,7 @@ def _build_pdf_rows(quote: Any) -> list[dict[str, Any]]:
                 "quantity_display": str(b.quantity),
                 "unit_price": float(b.unit_net_price),
                 "line_total": float(b.line_total_net),
-                "price_per_m2": float(b.price_per_m2),
+                "price_per_m2": float(b.price_per_m2) if has_dims else None,
                 "is_courtesy": bool(b.is_courtesy),
             }
         )

@@ -140,21 +140,21 @@ export function Step1Measures({
   }
 
   function addRepair() {
-    const firstSrv = serviceProducts[0];
-    const defaultTplId = firstSrv?.default_bom_template_id ?? serviceTemplates[0]?.id ?? null;
     const nextRepair: DraftBlind = {
       localBlindId: crypto.randomUUID(),
       room_label: "",
-      product_id: firstSrv?.id ?? "",
+      product_id: "",
+      custom_description: "",
       model: "",
       color_variant: "",
       material_id: "",
+      manual_material_override: false,
       include_fabric: false,
       is_courtesy: false,
       courtesy_reason: "",
       is_service_item: true,
-      width_cm: 200,
-      height_cm: 180,
+      width_cm: 0,
+      height_cm: 0,
       clearance_top_cm: defaultClearance,
       clearance_bottom_cm: defaultClearance,
       clearance_left_cm: defaultClearance,
@@ -162,7 +162,7 @@ export function Step1Measures({
       clearance_overrides: [],
       manual_lienzos: null,
       lienzo_override_reason: "",
-      bom_template_id: defaultTplId,
+      bom_template_id: null,
       bom_items_override: null,
       manual_unit_net_price: null,
       price_override_reason: "",
@@ -277,6 +277,7 @@ export function Step1Measures({
             blind={draft.blinds[idx]}
             repairNumber={repIdx + 1}
             preview={previews[idx]}
+            allProducts={activeProducts}
             serviceProducts={serviceProducts}
             materials={materials}
             serviceTemplates={serviceTemplates}

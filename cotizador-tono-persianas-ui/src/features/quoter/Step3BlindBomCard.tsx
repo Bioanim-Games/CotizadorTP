@@ -64,7 +64,9 @@ export function Step3BlindBomCard({
           {isService ? <Wrench className="h-4 w-4 text-amber-700" /> : <Layers className="h-4 w-4" />}
           <span>
             {isService ? `Reparación #${idx + 1}` : `Persiana #${idx + 1}`} ·{" "}
-            {prev?.productCodeSnapshot ?? "---"} ({b.room_label || "Sin ubicación"})
+            {prev?.productCodeSnapshot ?? "---"}
+            {isService && b.custom_description?.trim() ? ` · ${b.custom_description.trim()}` : ""}{" "}
+            ({b.room_label || "Sin ubicación"})
           </span>
           {!includeFabric && (
             <span className="rounded bg-stone-100 border border-stone-200 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700">

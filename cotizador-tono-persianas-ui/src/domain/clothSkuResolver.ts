@@ -119,45 +119,60 @@ export function resolveBlindClothSkuOffline(
   const product = blind.product_id
     ? products.find((p) => p.id === blind.product_id) ?? null
     : null;
+  const isRepair = Boolean(blind.is_service_item) || product?.catalog_kind === "SERVICE";
 
-  let productCandidates = blind.product_id
+  const allActiveFabrics = materials.filter(
+    (m) => m.is_active && (m.material_type === "FABRIC" || m.material_type === "REPAIR"),
+  );
+  const productCandidates = blind.product_id
     ? materials.filter((m) => m.product_id === blind.product_id && m.is_active)
     : [];
 
-  let exactCandidates = [...productCandidates];
-  if ((blind.model ?? "").trim()) {
-    const targetModel = (blind.model ?? "").trim().toUpperCase();
-    const matched = exactCandidates.filter((m) => (m.model ?? "").trim().toUpperCase() === targetModel);
-    if (matched.length > 0) exactCandidates = matched;
-  }
-  if ((blind.color_variant ?? "").trim()) {
-    const targetColor = (blind.color_variant ?? "").trim().toUpperCase();
-    const matched = exactCandidates.filter(
-      (m) => (m.color_variant ?? "").trim().toUpperCase() === targetColor,
-    );
-    if (matched.length > 0) exactCandidates = matched;
+  const hasModelFilter = (blind.model ?? "").trim().length > 0;
+  const hasColorFilter = (blind.color_variant ?? "").trim().length > 0;
+
+  const filterByModelColor = (pool: Material[]) => {
+    let list = [...pool];
+    if (hasModelFilter) {
+      const targetModel = (blind.model ?? "").trim().toUpperCase();
+      list = list.filter((m) => (m.model ?? "").trim().toUpperCase() === targetModel);
+    }
+    if (hasColorFilter) {
+      const targetColor = (blind.color_variant ?? "").trim().toUpperCase();
+      list = list.filter((m) => (m.color_variant ?? "").trim().toUpperCase() === targetColor);
+    }
+    return list;
+  };
+
+  let exactCandidates = blind.product_id
+    ? filterByModelColor(productCandidates)
+    : isRepair && (hasModelFilter || hasColorFilter)
+      ? filterByModelColor(allActiveFabrics)
+      : [];
+  if (isRepair && exactCandidates.length === 0 && (hasModelFilter || hasColorFilter)) {
+    exactCandidates = filterByModelColor(allActiveFabrics);
   }
 
-  // Fallback list of selectable rolls: exact model+color rolls first, plus other widths of same product
+  // Strict color lock: only roll widths of the EXACT same (model, color) may be compared or selected.
   const availableRolls =
-    exactCandidates.length > 1
-      ? exactCandidates
-      : productCandidates.length > 0
-        ? productCandidates
-        : materials.filter((m) => m.is_active && (m.material_type === "FABRIC" || m.material_type === "REPAIR"));
+    blind.product_id || isRepair ? exactCandidates : allActiveFabrics;
 
   const optimal = pickOptimalCandidate(
-    exactCandidates.length > 0 ? exactCandidates : availableRolls,
+    exactCandidates,
     effectiveWidthCm,
     effectiveDropCm,
     blind.manual_lienzos,
     allowRotation,
   );
 
-  // Manual roll override explicitly chosen by user
+  // Manual roll override explicitly chosen by user (strictly within the same color)
   if (blind.manual_material_override && blind.material_id) {
     const manualMat = materials.find((m) => m.id === blind.material_id) ?? null;
-    if (manualMat) {
+    const sameColor =
+      !hasColorFilter ||
+      (manualMat?.color_variant ?? "").trim().toUpperCase() ===
+        (blind.color_variant ?? "").trim().toUpperCase();
+    if (manualMat && sameColor) {
       const manualLay = evaluateLayoutForMaterial(manualMat, effectiveWidthCm, effectiveDropCm, allowRotation);
       const recMat = optimal?.mat ?? null;
       const recLay = optimal?.lay ?? null;
@@ -175,8 +190,11 @@ export function resolveBlindClothSkuOffline(
           rollOverrideWarning = `Estás usando un rollo distinto al recomendado (${recMat.internal_code}).`;
         }
       }
+      const resolvedProd = isRepair
+        ? product
+        : product ?? (manualMat.product_id ? products.find((p) => p.id === manualMat.product_id) ?? null : null);
       return {
-        product: product ?? (manualMat.product_id ? products.find((p) => p.id === manualMat.product_id) ?? null : null),
+        product: resolvedProd,
         material: manualMat,
         layout: manualLay,
         recommendedMaterial: recMat,
@@ -187,14 +205,25 @@ export function resolveBlindClothSkuOffline(
     }
   }
 
-  if (blind.product_id && optimal) {
+  if (blind.product_id || isRepair) {
+    if (optimal) {
+      return {
+        product,
+        material: optimal.mat,
+        layout: optimal.lay,
+        recommendedMaterial: optimal.mat,
+        recommendedLayout: optimal.lay,
+        availableRolls,
+        rollOverrideWarning: null,
+      };
+    }
     return {
       product,
-      material: optimal.mat,
-      layout: optimal.lay,
-      recommendedMaterial: optimal.mat,
-      recommendedLayout: optimal.lay,
-      availableRolls,
+      material: null,
+      layout: evaluateLayoutForMaterial(null, effectiveWidthCm, effectiveDropCm, allowRotation),
+      recommendedMaterial: null,
+      recommendedLayout: null,
+      availableRolls: [],
       rollOverrideWarning: null,
     };
   }
@@ -211,4 +240,39 @@ export function resolveBlindClothSkuOffline(
     availableRolls: mat ? [mat] : availableRolls,
     rollOverrideWarning: null,
   };
+}
+
+export function listCatalogFabricModelOptions(
+  activeFabrics: Material[],
+  products: FinalProduct[],
+): Array<{ value: string; label: string; sublabel: string }> {
+  const prodById = new Map<string, FinalProduct>();
+  for (const p of products) prodById.set(p.id, p);
+  const seen = new Map<string, { value: string; label: string; sublabel: string }>();
+  for (const m of activeFabrics) {
+    const mod = (m.model ?? "").trim();
+    if (!mod) continue;
+    const key = mod.toUpperCase();
+    if (!seen.has(key)) {
+      const p = m.product_id ? prodById.get(m.product_id) : undefined;
+      seen.set(key, {
+        value: mod,
+        label: mod,
+        sublabel: p ? `${p.product_code} · ${p.product_type}` : m.product_type ?? "Tela",
+      });
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.label.localeCompare(b.label, "es"));
+}
+
+export function listCatalogFabricColors(activeFabrics: Material[], modelName: string): string[] {
+  const target = modelName.trim().toUpperCase();
+  if (!target) return [];
+  const set = new Set<string>();
+  for (const m of activeFabrics) {
+    if ((m.model ?? "").trim().toUpperCase() === target && m.color_variant?.trim()) {
+      set.add(m.color_variant.trim());
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
 }

@@ -119,7 +119,7 @@ def apply_sqlite_repairs_and_courtesy_migration(conn: Any) -> None:
                 """
                 UPDATE products
                 SET catalog_kind = 'SERVICE'
-                WHERE UPPER(product_code) LIKE 'REPT%'
+                WHERE UPPER(product_code) LIKE 'REP%'
                    OR UPPER(product_type) LIKE 'REPARACION%'
                 """
             )
@@ -139,4 +139,18 @@ def apply_sqlite_repairs_and_courtesy_migration(conn: Any) -> None:
         )
 
     _rebuild_sqlite_quote_blinds_if_needed(conn)
+    added_service_flag = _ensure_col(conn, "quote_blinds", "is_service_item", "BOOLEAN NOT NULL DEFAULT 0")
+    _ensure_col(conn, "quote_blinds", "custom_description", "TEXT")
+    if added_service_flag:
+        conn.execute(
+            text(
+                """
+                UPDATE quote_blinds
+                SET is_service_item = 1
+                WHERE include_fabric = 0
+                   OR product_id IN (SELECT id FROM products WHERE catalog_kind = 'SERVICE')
+                   OR UPPER(COALESCE(product_code_snapshot, '')) LIKE 'REP%'
+                """
+            )
+        )
     _ensure_col(conn, "quote_service_items", "is_courtesy", "BOOLEAN NOT NULL DEFAULT 0")
