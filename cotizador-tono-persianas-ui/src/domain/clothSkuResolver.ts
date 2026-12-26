@@ -32,6 +32,7 @@ export function evaluateLayoutForMaterial(
   mat: Material | null,
   effectiveWidthCm: number,
   effectiveDropCm: number,
+  allowRotation = true,
 ): LayoutChoice {
   const widths = mat ? getMaterialRollWidths(mat) : [];
   const candidateWidths = widths.length > 0 ? widths : [effectiveWidthCm];
@@ -42,7 +43,7 @@ export function evaluateLayoutForMaterial(
     rotated: false,
   };
   for (const w of candidateWidths) {
-    if (mat?.is_rotatable && w >= effectiveDropCm) {
+    if (allowRotation && mat?.is_rotatable && w >= effectiveDropCm) {
       const m = Number((effectiveWidthCm / 100).toFixed(4));
       if (m < best.meters) best = { meters: m, lienzos: 1, rollWidth: w, rotated: true };
     }
@@ -81,15 +82,16 @@ function pickOptimalCandidate(
   effectiveWidthCm: number,
   effectiveDropCm: number,
   manualLienzos: number | null,
+  allowRotation = true,
 ): { mat: Material; lay: LayoutChoice } | null {
   if (candidates.length === 0) return null;
   let bestMat = candidates[0];
-  let bestLay = evaluateLayoutForMaterial(bestMat, effectiveWidthCm, effectiveDropCm);
+  let bestLay = evaluateLayoutForMaterial(bestMat, effectiveWidthCm, effectiveDropCm, allowRotation);
   let bestScore = scoreCandidate(bestMat, bestLay, manualLienzos, effectiveDropCm);
 
   for (let i = 1; i < candidates.length; i += 1) {
     const m = candidates[i];
-    const lay = evaluateLayoutForMaterial(m, effectiveWidthCm, effectiveDropCm);
+    const lay = evaluateLayoutForMaterial(m, effectiveWidthCm, effectiveDropCm, allowRotation);
     const sc = scoreCandidate(m, lay, manualLienzos, effectiveDropCm);
     if (compareTuple(sc, bestScore) < 0) {
       bestMat = m;
@@ -109,6 +111,7 @@ export function resolveBlindClothSkuOffline(
   bundle: SyncBundle | null,
   effectiveWidthCm: number,
   effectiveDropCm: number,
+  allowRotation = true,
 ): ClothResolutionResult {
   const products = bundle?.products ?? [];
   const materials = bundle?.materials ?? [];
@@ -148,13 +151,14 @@ export function resolveBlindClothSkuOffline(
     effectiveWidthCm,
     effectiveDropCm,
     blind.manual_lienzos,
+    allowRotation,
   );
 
   // Manual roll override explicitly chosen by user
   if (blind.manual_material_override && blind.material_id) {
     const manualMat = materials.find((m) => m.id === blind.material_id) ?? null;
     if (manualMat) {
-      const manualLay = evaluateLayoutForMaterial(manualMat, effectiveWidthCm, effectiveDropCm);
+      const manualLay = evaluateLayoutForMaterial(manualMat, effectiveWidthCm, effectiveDropCm, allowRotation);
       const recMat = optimal?.mat ?? null;
       const recLay = optimal?.lay ?? null;
       let rollOverrideWarning: string | null = null;
@@ -197,7 +201,7 @@ export function resolveBlindClothSkuOffline(
 
   const mat = materials.find((m) => m.id === blind.material_id) ?? null;
   const fallbackProd = mat?.product_id ? products.find((p) => p.id === mat.product_id) ?? null : product;
-  const lay = evaluateLayoutForMaterial(mat, effectiveWidthCm, effectiveDropCm);
+  const lay = evaluateLayoutForMaterial(mat, effectiveWidthCm, effectiveDropCm, allowRotation);
   return {
     product: fallbackProd,
     material: mat,

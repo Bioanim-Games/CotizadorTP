@@ -66,7 +66,7 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
   },
   lienzos: {
     title: "Lienzos y ajuste manual",
-    body: "Un lienzo es una pieza completa de tela cortada del rollo. Siempre se cobran lienzos enteros. Si la tela es rotable y el ancho del rollo cubre el alto efectivo, se rota automáticamente; también puedes ajustar los lienzos manualmente indicando el motivo.",
+    body: "Un lienzo es una pieza completa de tela cortada del rollo. Siempre se cobran lienzos enteros. Si la tela es rotable y el ancho del rollo cubre el alto efectivo, el sistema la rota automáticamente (se muestra como 'Rotada'); también puedes editar la cantidad de lienzos por fila en Modo Rápido o en el Cotizador Formal para recalcular al instante.",
   },
   servicios: {
     title: "Servicios adicionales",
@@ -147,7 +147,7 @@ export const HELP_TEXTS: Record<string, HelpEntry> = {
   },
   modo_rapido: {
     title: "Modo Rápido",
-    body: "Estima en segundos un rango aproximado con solo 3 datos (ancho, alto y producto final o categoría), sin capturar datos del cliente.",
+    body: "Estima en segundos precios aproximados por modelo con cálculo automático de lienzos, edición de lienzos por fila con recálculo inmediato, selección múltiple para pasar al Cotizador Formal y Vista Cliente a pantalla completa sin costos internos ni códigos.",
   },
   compras_registro: {
     title: "Registrar compra de material",

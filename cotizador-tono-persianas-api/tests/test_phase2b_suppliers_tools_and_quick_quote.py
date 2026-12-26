@@ -267,3 +267,133 @@ def test_quick_quote_per_model_variants_and_edited_insumos(client: TestClient) -
     v_two = res_two.json()["variants"][0]
     assert v_two["applied_lienzos"] == 2
     assert Decimal(v_two["fabric_cost"]) == Decimal(v_auto["fabric_cost"]) * 2
+
+
+def test_quick_quote_rotation_and_winner_only_warnings(client: TestClient) -> None:
+    cats = client.get("/api/v1/catalog/categories", headers=OWNER_HDR).json()
+    prod = client.post(
+        "/api/v1/catalog/products",
+        headers=OWNER_HDR,
+        json={
+            "product_code": "ROLT99",
+            "name": "ROLLER ROTABLE TEST",
+            "product_type": "ROLLER",
+            "fabric_category_id": cats[0]["id"],
+            "is_rotatable": True,
+        },
+    ).json()
+    m_narrow = client.post(
+        "/api/v1/catalog/materials",
+        headers=OWNER_HDR,
+        json={
+            "internal_code": "TL-RL-TST-IVO-200",
+            "name": "Roller Test 200",
+            "material_type": "FABRIC",
+            "fabric_category_id": cats[0]["id"],
+            "product_id": prod["id"],
+            "roll_width_cm": 200,
+            "model": "LONG TEST",
+            "color_variant": "IVORY",
+            "base_unit_of_measure": "m",
+            "is_rotatable": True,
+            "roll_widths_cm": [200],
+        },
+    ).json()
+    m_wide = client.post(
+        "/api/v1/catalog/materials",
+        headers=OWNER_HDR,
+        json={
+            "internal_code": "TL-RL-TST-IVO-250",
+            "name": "Roller Test 250",
+            "material_type": "FABRIC",
+            "fabric_category_id": cats[0]["id"],
+            "product_id": prod["id"],
+            "roll_width_cm": 250,
+            "model": "LONG TEST",
+            "color_variant": "IVORY",
+            "base_unit_of_measure": "m",
+            "is_rotatable": True,
+            "roll_widths_cm": [250],
+        },
+    ).json()
+    m_fixed = client.post(
+        "/api/v1/catalog/materials",
+        headers=OWNER_HDR,
+        json={
+            "internal_code": "TL-RL-FIX-BLA-200",
+            "name": "Roller Fijo 200",
+            "material_type": "FABRIC",
+            "fabric_category_id": cats[0]["id"],
+            "product_id": prod["id"],
+            "roll_width_cm": 200,
+            "model": "FIJO 200",
+            "color_variant": "BLANCO",
+            "base_unit_of_measure": "m",
+            "is_rotatable": False,
+            "roll_widths_cm": [200],
+        },
+    ).json()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for mid, price in [(m_narrow["id"], 100.0), (m_wide["id"], 120.0), (m_fixed["id"], 110.0)]:
+        client.post(
+            "/api/v1/purchases",
+            headers=OWNER_HDR,
+            json={
+                "material_id": mid,
+                "supplier_name": "Maxima Distribuidora",
+                "quantity": 10,
+                "unit_price_sin_iva": price,
+                "purchased_at": now_iso,
+            },
+        )
+
+    # Filtered to LONG TEST: 250 cm roll wins with rotation -> 200 cm discarded roll warning MUST NOT leak
+    res_rot = client.post(
+        "/api/v1/quick-quote/estimate",
+        headers=OWNER_HDR,
+        json={"approx_width_cm": 200, "approx_height_cm": 180, "product_id": prod["id"], "model": "LONG TEST"},
+    )
+    assert res_rot.status_code == 200, res_rot.text
+    rot_data = res_rot.json()
+    v_rot = rot_data["variants"][0]
+    assert Decimal(v_rot["roll_width_cm"]) == Decimal("250.00")
+    assert v_rot["calculated_lienzos"] == 1
+    assert v_rot["applied_lienzos"] == 1
+    assert v_rot["is_rotated"] is True
+    assert Decimal(v_rot["fabric_linear_meters"]) == Decimal("2.2000")
+    assert v_rot["warnings"] == []
+    assert not any("200" in w for w in rot_data["warnings"])
+
+    # Manual override to 2 lienzos on LONG TEST disables rotation and updates meters to 2 * 2.30 = 4.60 m
+    res_override = client.post(
+        "/api/v1/quick-quote/estimate",
+        headers=OWNER_HDR,
+        json={
+            "approx_width_cm": 200,
+            "approx_height_cm": 180,
+            "product_id": prod["id"],
+            "model": "LONG TEST",
+            "manual_lienzos": 2,
+        },
+    )
+    assert res_override.status_code == 200, res_override.text
+    v_ov = res_override.json()["variants"][0]
+    assert Decimal(v_ov["roll_width_cm"]) == Decimal("200.00")
+    assert v_ov["applied_lienzos"] == 2
+    assert v_ov["is_rotated"] is False
+    assert Decimal(v_ov["fabric_linear_meters"]) == Decimal("4.6000")
+
+    # Non-rotatable 200 cm model keeps its 2-lienzo warning in both variant and response
+    res_fixed = client.post(
+        "/api/v1/quick-quote/estimate",
+        headers=OWNER_HDR,
+        json={"approx_width_cm": 200, "approx_height_cm": 180, "product_id": prod["id"], "model": "FIJO 200"},
+    )
+    assert res_fixed.status_code == 200, res_fixed.text
+    fixed_data = res_fixed.json()
+    v_fix = fixed_data["variants"][0]
+    assert v_fix["calculated_lienzos"] == 2
+    assert v_fix["applied_lienzos"] == 2
+    assert v_fix["is_rotated"] is False
+    assert any("2 lienzos completos" in w for w in v_fix["warnings"])
+    assert any("2 lienzos completos" in w for w in fixed_data["warnings"])

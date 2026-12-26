@@ -89,6 +89,7 @@ export function computeSingleBlindPreview(
   blind: DraftBlind,
   bundle: SyncBundle | null,
   markup: number,
+  allowRotation = true,
 ): PreviewBlindResult {
   const settings: BusinessSettings | undefined = bundle?.settings;
   const defTop = Number(settings?.default_clearance_top_cm ?? 10);
@@ -127,7 +128,7 @@ export function computeSingleBlindPreview(
     recommendedLayout,
     availableRolls,
     rollOverrideWarning,
-  } = resolveBlindClothSkuOffline(blind, bundle, effectiveWidthCm, effectiveDropCm);
+  } = resolveBlindClothSkuOffline(blind, bundle, effectiveWidthCm, effectiveDropCm, allowRotation);
 
   if (mat?.max_width_cm && effectiveWidthCm > Number(mat.max_width_cm)) {
     warnings.push(`El ancho efectivo (${effectiveWidthCm} cm) excede el límite físico (${mat.max_width_cm} cm).`);

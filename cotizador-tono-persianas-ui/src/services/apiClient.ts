@@ -207,6 +207,7 @@ export const apiClient = {
     fabric_category_id?: string;
     model?: string;
     manual_lienzos?: number | null;
+    allow_rotation?: boolean;
     bom_template_id?: string | null;
     bom_items_override?: Array<{
       material_id: string | null;

@@ -337,12 +337,17 @@ export interface QuickQuoteVariant {
   color_variant: string | null;
   fabric_sku: string;
   roll_width_cm: string;
+  calculated_lienzos?: number;
   applied_lienzos?: number;
+  is_rotated?: boolean;
+  can_rotate?: boolean;
+  fabric_linear_meters?: string;
   unit_net_price: string;
   unit_total_with_tax: string;
   fabric_cost: string;
   hardware_cost: string;
   stale_price_warning: boolean;
+  warnings?: string[];
 }
 
 export interface QuickQuoteResult {

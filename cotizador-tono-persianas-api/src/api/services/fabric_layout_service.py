@@ -124,6 +124,7 @@ def evaluate_single_blind_layout(
     manual_lienzos: int | None,
     lienzo_override_reason: str | None,
     settings: BusinessSettings,
+    allow_rotation: bool = True,
 ) -> BlindLayoutResult:
     """Evaluate clearances, +30 cm tube rule, material limits, extensible roll widths, rotation, and lienzos."""
     c_top, c_bottom, c_left, c_right, rec_ov, audit_events = validate_and_resolve_clearances(
@@ -156,8 +157,8 @@ def evaluate_single_blind_layout(
     best: tuple[Decimal, int, Decimal, bool] | None = None
     # Tuple: (fabric_linear_meters, lienzos, roll_width_cm, is_rotated)
     for w in active_widths:
-        # Rule 5: Vertical rotation ONLY allowed if is_rotatable AND roll_width >= effective_drop_cm
-        if material.is_rotatable and w >= eff_drop:
+        # Rule 5: Vertical rotation ONLY allowed if allow_rotation AND is_rotatable AND roll_width >= effective_drop_cm
+        if allow_rotation and material.is_rotatable and w >= eff_drop:
             rot_meters = (eff_width / Decimal("100")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
             cand = (rot_meters, 1, w, True)
             if best is None or (cand[0], cand[1], cand[2]) < (best[0], best[1], best[2]):

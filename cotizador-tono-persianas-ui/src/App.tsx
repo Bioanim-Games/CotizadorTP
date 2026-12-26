@@ -7,14 +7,22 @@ import {
   deleteLocalDraftByServerId,
   getCachedBundle,
   listLocalDrafts,
+  saveLocalDraft,
 } from "@/db/database";
 import { createEmptyDraft, hasUserChanges } from "@/domain/folioUtils";
+import {
+  appendQuickQuoteToDraft,
+  classifyQuoteDestination,
+  createDraftFromQuickQuote,
+  type QuickQuoteTransferPayload,
+} from "@/domain/quickQuoteTransfer";
 import { LoginScreen } from "@/features/auth/LoginScreen";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { DocsPage } from "@/features/docs/DocsPage";
 import { InventoryPage } from "@/features/inventory/InventoryPage";
 import { ProfilePage } from "@/features/profile/ProfilePage";
-import { QuickQuotePage, type QuickQuoteTransferPayload } from "@/features/quick-quote/QuickQuotePage";
+import { QuickQuoteConvertModal } from "@/features/quick-quote/QuickQuoteConvertModal";
+import { QuickQuotePage } from "@/features/quick-quote/QuickQuotePage";
 import { QuoterWorkspace } from "@/features/quoter/QuoterWorkspace";
 import { QuotesListPage } from "@/features/quotes/QuotesListPage";
 import { SettingsPage } from "@/features/settings/SettingsPage";
@@ -44,6 +52,7 @@ function AuthenticatedApp() {
 
   const [activeDraft, setActiveDraft] = useState<QuoteDraftRecord>(() => createEmptyDraft(null));
   const [quoterStep, setQuoterStep] = useState<1 | 2 | 3 | 4>(1);
+  const [pendingQuickTransfer, setPendingQuickTransfer] = useState<QuickQuoteTransferPayload | null>(null);
 
   const refreshQuotesAndCounts = useCallback(async () => {
     const [pdfs, drafts] = await Promise.all([countPendingPdfs(), listLocalDrafts()]);
@@ -189,79 +198,40 @@ function AuthenticatedApp() {
   }
 
   function handleConvertQuickQuote(payload: QuickQuoteTransferPayload) {
-    const {
-      widthCm,
-      heightCm,
-      productId,
-      categoryId,
-      model,
-      manualLienzos,
-      bomTemplateId,
-      bomItemsOverride,
-    } = payload;
-    const base = createEmptyDraft(bundle, user);
-    const defClear = Number(bundle?.settings.default_clearance_top_cm ?? 10);
-    const products = (bundle?.products ?? []).filter((p) => p.is_active);
-    const materials = (bundle?.materials ?? []).filter((m) => m.is_active);
-
-    const matchedProd =
-      (productId ? products.find((p) => p.id === productId) : null) ??
-      (categoryId ? products.find((p) => p.fabric_category_id === categoryId) : null) ??
-      products[0] ??
-      null;
-
-    const prodMats = matchedProd ? materials.filter((m) => m.product_id === matchedProd.id) : [];
-    const chosenModel = model || prodMats.find((m) => m.model)?.model || "";
-    const firstColor =
-      prodMats.find(
-        (m) =>
-          (!chosenModel || (m.model ?? "").toLowerCase() === chosenModel.toLowerCase()) &&
-          m.color_variant,
-      )?.color_variant ?? "";
-
-    base.blinds = [
-      {
-        localBlindId: crypto.randomUUID(),
-        room_label: "",
-        product_id: matchedProd?.id ?? "",
-        model: chosenModel,
-        color_variant: firstColor,
-        material_id: "",
-        manual_material_override: false,
-        width_cm: widthCm,
-        height_cm: heightCm,
-        clearance_top_cm: defClear,
-        clearance_bottom_cm: defClear,
-        clearance_left_cm: defClear,
-        clearance_right_cm: defClear,
-        clearance_overrides: [],
-        manual_lienzos: manualLienzos,
-        lienzo_override_reason: manualLienzos ? "Transferido desde Modo Rápido" : "",
-        bom_template_id: bomTemplateId ?? matchedProd?.default_bom_template_id ?? null,
-        bom_items_override: bomItemsOverride,
-        manual_unit_net_price: null,
-        price_override_reason: "",
-        quantity: 1,
-      },
-    ];
-
-    const visitCfg = bundle?.settings.default_visit_service;
-    if (visitCfg?.auto_add ?? true) {
-      base.service_items = [
-        {
-          localServiceId: crypto.randomUUID(),
-          code_snapshot: visitCfg?.code || "VZ",
-          description: visitCfg?.description || "VISITA PARA INSTALACIÓN (ZONA METROPOLITANA GDL)",
-          quantity: 1,
-          unit_price: Number(visitCfg?.unit_price ?? 200),
-        },
-      ];
+    const dest = classifyQuoteDestination(activeDraft, bundle, user);
+    if (dest === "CLEAN_NEW") {
+      setActiveDraft(createDraftFromQuickQuote(payload, bundle, user));
+      setQuoterStep(1);
+      navigate("cotizador");
+      return;
     }
+    setPendingQuickTransfer(payload);
+  }
 
-    setActiveDraft(base);
+  function handleAppendQuickTransfer() {
+    if (!pendingQuickTransfer) return;
+    setActiveDraft((prev) => appendQuickQuoteToDraft(prev, pendingQuickTransfer, bundle));
+    setPendingQuickTransfer(null);
     setQuoterStep(1);
     navigate("cotizador");
   }
+
+  async function handleCreateNewFromQuickTransfer() {
+    if (!pendingQuickTransfer) return;
+    const dest = classifyQuoteDestination(activeDraft, bundle, user);
+    if (dest === "DRAFT_DIRTY") {
+      await saveLocalDraft(activeDraft);
+      await refreshQuotesAndCounts();
+    }
+    setActiveDraft(createDraftFromQuickQuote(pendingQuickTransfer, bundle, user));
+    setPendingQuickTransfer(null);
+    setQuoterStep(1);
+    navigate("cotizador");
+  }
+
+  const pendingDestination = pendingQuickTransfer
+    ? classifyQuoteDestination(activeDraft, bundle, user)
+    : null;
 
   return (
     <AppShell
@@ -348,6 +318,14 @@ function AuthenticatedApp() {
       )}
       {activeTab === "perfil" && <ProfilePage isOnline={isOnline} />}
       {activeTab === "ayuda" && <DocsPage suppliers={bundle?.suppliers ?? []} />}
+      <QuickQuoteConvertModal
+        destination={pendingDestination}
+        activeDraft={activeDraft}
+        itemCount={pendingQuickTransfer?.items.length ?? 0}
+        onAppendToCurrent={handleAppendQuickTransfer}
+        onCreateNew={() => void handleCreateNewFromQuickTransfer()}
+        onClose={() => setPendingQuickTransfer(null)}
+      />
     </AppShell>
   );
 }

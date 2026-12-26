@@ -57,10 +57,8 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
         )
 
     prices = get_effective_prices_map(db)
-    totals: list[Decimal] = []
-    warnings: list[str] = []
-    has_stale = False
-    best_by_model: dict[str, tuple[tuple, QuickQuoteVariantOut]] = {}
+    best_by_model: dict[str, tuple[tuple, QuickQuoteVariantOut, str | None]] = {}
+    model_can_rotate: dict[str, bool] = {}
 
     for fab in fabrics:
         widths = get_material_roll_widths(fab)
@@ -79,14 +77,12 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
                 "Estimación rápida con lienzos manuales" if payload.manual_lienzos is not None else None
             ),
             settings=settings,
+            allow_rotation=payload.allow_rotation,
         )
         pinfo = prices.get(fab.id)
         f_price = pinfo.effective_base_unit_price if pinfo else Decimal("0")
         f_stale = pinfo is None or pinfo.stale_price_warning
-        if f_stale:
-            has_stale = True
-            if pinfo and pinfo.warning_message and pinfo.warning_message not in warnings:
-                warnings.append(pinfo.warning_message)
+        stale_msg = pinfo.warning_message if (f_stale and pinfo and pinfo.warning_message) else None
 
         _, bom_lines, _ = resolve_bom_for_blind(
             db, lay, fab.fabric_category_id, default_tpl_id, payload.bom_items_override, prices
@@ -105,12 +101,11 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
             if settings.default_tax_enabled
             else net_price
         )
-        totals.append(total_with_tax)
-        for w in lay.warnings:
-            if w not in warnings:
-                warnings.append(w)
 
         model_key = (fab.model or fab.name or fab.internal_code).strip()
+        sku_can_rotate = bool(fab.is_rotatable) and any(w >= lay.effective_drop_cm for w in widths)
+        model_can_rotate[model_key] = model_can_rotate.get(model_key, False) or sku_can_rotate
+
         stale_rank = 1 if f_stale else 0
         rank = (lay.applied_lienzos, lay.fabric_linear_meters, lay.selected_roll_width_cm, stale_rank, total_with_tax)
         variant = QuickQuoteVariantOut(
@@ -118,17 +113,35 @@ def estimate_quick_quote(db: Session, payload: QuickQuoteRequest) -> QuickQuoteR
             color_variant=fab.color_variant,
             fabric_sku=fab.internal_code,
             roll_width_cm=lay.selected_roll_width_cm,
+            calculated_lienzos=lay.calculated_lienzos,
             applied_lienzos=lay.applied_lienzos,
+            is_rotated=lay.is_rotated,
+            can_rotate=sku_can_rotate,
+            fabric_linear_meters=lay.fabric_linear_meters,
             unit_net_price=net_price,
             unit_total_with_tax=total_with_tax,
             fabric_cost=fabric_cost,
             hardware_cost=hw_cost,
             stale_price_warning=f_stale or any(bl.stale_price_warning for bl in bom_lines),
+            warnings=list(lay.warnings),
         )
         if model_key not in best_by_model or rank < best_by_model[model_key][0]:
-            best_by_model[model_key] = (rank, variant)
+            best_by_model[model_key] = (rank, variant, stale_msg)
 
-    variants = sorted((v for _, v in best_by_model.values()), key=lambda x: x.model.lower())
+    winners = sorted(best_by_model.values(), key=lambda entry: entry[1].model.lower())
+    variants: list[QuickQuoteVariantOut] = []
+    for _, variant, _ in winners:
+        variant.can_rotate = model_can_rotate.get(variant.model, False)
+        variants.append(variant)
+    totals = [v.unit_total_with_tax for v in variants]
+    has_stale = any(v.stale_price_warning for v in variants)
+    warnings: list[str] = []
+    for _, variant, stale_msg in winners:
+        if stale_msg and stale_msg not in warnings:
+            warnings.append(stale_msg)
+        for w in variant.warnings:
+            if w not in warnings:
+                warnings.append(w)
 
     return QuickQuoteResponse(
         currency_code=settings.default_currency_code,
